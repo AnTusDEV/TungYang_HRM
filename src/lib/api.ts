@@ -1,10 +1,37 @@
-let inMemoryToken: string | null = null;
+const TOKEN_STORAGE_KEY = 'tungyang_hrm_token';
+
+function readStoredToken(): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return null;
+}
+
+let inMemoryToken: string | null = readStoredToken();
 
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (token) {
+        window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } else {
+        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
 }
 
 export function getAuthToken(): string | null {
+  if (!inMemoryToken) {
+    inMemoryToken = readStoredToken();
+  }
   return inMemoryToken;
 }
 

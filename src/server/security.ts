@@ -1,11 +1,40 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { AuthUser, UserRole } from '../types/hrm.ts';
 
-const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+let cachedSecret: string | null = null;
 
 function getSessionSecret(): string {
   const envSecret = process.env['SESSION_SECRET']?.trim();
-  return envSecret && envSecret.length >= 16 ? envSecret : EPHEMERAL_SECRET;
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
+  }
+  if (cachedSecret) {
+    return cachedSecret;
+  }
+
+  try {
+    const dataDir = path.resolve(process.cwd(), 'data');
+    const secretFile = path.join(dataDir, '.session_secret');
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf8').trim();
+      if (existing.length >= 32) {
+        cachedSecret = existing;
+        return cachedSecret;
+      }
+    }
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+    cachedSecret = generated;
+    return cachedSecret;
+  } catch {
+    cachedSecret = crypto.randomBytes(32).toString('hex');
+    return cachedSecret;
+  }
 }
 
 export function hashPassword(password: string): string {
@@ -43,7 +72,7 @@ export function signSessionToken(userId: number, role: UserRole): string {
   const payload: SessionPayload = {
     uid: userId,
     role,
-    exp: Date.now() + 1000 * 60 * 60 * 12, // 12 hours
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 7, // 7 days
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto

@@ -29,6 +29,42 @@ function daysBetweenToday(isoDate: string | null | undefined): number | null {
   return Math.round((target - todayUtc) / (1000 * 60 * 60 * 24));
 }
 
+export function calculateTenureLabel(hireDate: string | null | undefined): string {
+  if (!hireDate) return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(hireDate.trim());
+  if (!m) return '—';
+  const sy = Number(m[1]);
+  const sm = Number(m[2]);
+  const sd = Number(m[3]);
+  const now = new Date();
+  const ey = now.getUTCFullYear();
+  const em = now.getUTCMonth() + 1;
+  const ed = now.getUTCDate();
+
+  if (ey < sy || (ey === sy && em < sm) || (ey === sy && em === sm && ed < sd)) {
+    return 'Chưa đến ngày vào';
+  }
+
+  let years = ey - sy;
+  let months = em - sm;
+  let days = ed - sd;
+
+  if (days < 0) {
+    const daysInPrevMonth = new Date(Date.UTC(ey, em - 1, 0)).getUTCDate();
+    days += daysInPrevMonth;
+    months -= 1;
+  }
+  if (months < 0) {
+    months += 12;
+    years -= 1;
+  }
+
+  if (years > 0 && months > 0) return `${years} năm ${months} tháng`;
+  if (years > 0) return `${years} năm`;
+  if (months > 0) return `${months} tháng`;
+  return `${days} ngày`;
+}
+
 export async function isSystemInitialized(): Promise<boolean> {
   const engine = getDbEngine();
   const sql =
@@ -543,6 +579,7 @@ export async function queryEmployees(filters: {
       position_name: r.position_name,
       job_position: r.job_position,
       hire_date: r.hire_date,
+      tenure_label: calculateTenureLabel(r.hire_date),
       contract_type: r.contract_type,
       work_status: r.work_status,
       probation_end_date: r.probation_end_date,
@@ -582,9 +619,11 @@ export async function getEmployeeDetail(
   const emp = res.rows[0];
   if (!emp) return null;
 
+  const tenure_label = calculateTenureLabel(emp.hire_date);
   if (!allowSensitive) {
     return {
       ...emp,
+      tenure_label,
       id_card_number: maskIdCard(emp.id_card_number),
       id_card_issue_date: null,
       id_card_issue_place: null,
@@ -593,7 +632,7 @@ export async function getEmployeeDetail(
       sensitive_redacted: true,
     };
   }
-  return { ...emp, sensitive_redacted: false };
+  return { ...emp, tenure_label, sensitive_redacted: false };
 }
 
 export async function createEmployeeRecord(
@@ -604,6 +643,12 @@ export async function createEmployeeRecord(
     date_of_birth: string;
     place_of_birth?: string | null;
     nationality?: string;
+    ethnicity?: string | null;
+    hometown?: string | null;
+    education_level?: string | null;
+    professional_level?: string | null;
+    major?: string | null;
+    school_name?: string | null;
     id_card_number: string;
     id_card_issue_date?: string | null;
     id_card_issue_place?: string | null;
@@ -621,9 +666,16 @@ export async function createEmployeeRecord(
     employee_type?: string;
     work_status: string;
     probation_end_date?: string | null;
+    termination_date?: string | null;
+    termination_reason?: string | null;
+    contract?: {
+      contract_type: string;
+      end_date: string | null;
+    } | null;
   },
   actorName: string,
 ): Promise<number> {
+  const normalizedCode = data.employee_code.trim().toUpperCase();
   const empId = await dbInsert(
     'employees',
     [
@@ -633,6 +685,12 @@ export async function createEmployeeRecord(
       'date_of_birth',
       'place_of_birth',
       'nationality',
+      'ethnicity',
+      'hometown',
+      'education_level',
+      'professional_level',
+      'major',
+      'school_name',
       'id_card_number',
       'id_card_issue_date',
       'id_card_issue_place',
@@ -650,16 +708,24 @@ export async function createEmployeeRecord(
       'employee_type',
       'work_status',
       'probation_end_date',
+      'termination_date',
+      'termination_reason',
       'created_by',
       'updated_by',
     ],
     [
-      { name: 'employee_code', value: data.employee_code.trim().toUpperCase() },
+      { name: 'employee_code', value: normalizedCode },
       { name: 'full_name', value: data.full_name.trim() },
       { name: 'gender', value: data.gender },
       { name: 'date_of_birth', value: data.date_of_birth },
       { name: 'place_of_birth', value: data.place_of_birth || null },
       { name: 'nationality', value: data.nationality || 'Việt Nam' },
+      { name: 'ethnicity', value: data.ethnicity || null },
+      { name: 'hometown', value: data.hometown || null },
+      { name: 'education_level', value: data.education_level || null },
+      { name: 'professional_level', value: data.professional_level || null },
+      { name: 'major', value: data.major || null },
+      { name: 'school_name', value: data.school_name || null },
       { name: 'id_card_number', value: data.id_card_number.trim() },
       { name: 'id_card_issue_date', value: data.id_card_issue_date || null },
       { name: 'id_card_issue_place', value: data.id_card_issue_place || null },
@@ -677,6 +743,8 @@ export async function createEmployeeRecord(
       { name: 'employee_type', value: data.employee_type || 'Chính thức' },
       { name: 'work_status', value: data.work_status },
       { name: 'probation_end_date', value: data.probation_end_date || null },
+      { name: 'termination_date', value: data.termination_date || null },
+      { name: 'termination_reason', value: data.termination_reason || null },
       { name: 'created_by', value: actorName },
       { name: 'updated_by', value: actorName },
     ],
@@ -691,6 +759,44 @@ export async function createEmployeeRecord(
         { name: 'employee_id', value: empId },
         { name: 'document_type', value: docType },
         { name: 'status', value: 'Chưa nhận' },
+        { name: 'created_by', value: actorName },
+        { name: 'updated_by', value: actorName },
+      ],
+    );
+  }
+
+  // Record initial contract if provided (e.g., from Excel import)
+  if (data.contract && (data.contract.contract_type || data.contract.end_date)) {
+    const daysLeft = daysBetweenToday(data.contract.end_date);
+    const cStatus =
+      daysLeft === null
+        ? 'Hiệu lực'
+        : daysLeft < 0
+          ? 'Hết hạn'
+          : daysLeft <= 30
+            ? 'Sắp hết hạn'
+            : 'Hiệu lực';
+    await dbInsert(
+      'employee_contracts',
+      [
+        'employee_id',
+        'contract_number',
+        'contract_type',
+        'signed_date',
+        'start_date',
+        'end_date',
+        'status',
+        'created_by',
+        'updated_by',
+      ],
+      [
+        { name: 'employee_id', value: empId },
+        { name: 'contract_number', value: `HD-${normalizedCode}-01` },
+        { name: 'contract_type', value: data.contract.contract_type || 'Hợp đồng lao động' },
+        { name: 'signed_date', value: data.hire_date },
+        { name: 'start_date', value: data.hire_date },
+        { name: 'end_date', value: data.contract.end_date || null },
+        { name: 'status', value: cStatus },
         { name: 'created_by', value: actorName },
         { name: 'updated_by', value: actorName },
       ],
@@ -738,6 +844,12 @@ export async function updateEmployeeRecord(
     date_of_birth: string;
     place_of_birth: string | null;
     nationality: string;
+    ethnicity: string | null;
+    hometown: string | null;
+    education_level: string | null;
+    professional_level: string | null;
+    major: string | null;
+    school_name: string | null;
     id_card_number: string;
     id_card_issue_date: string | null;
     id_card_issue_place: string | null;
@@ -773,6 +885,16 @@ export async function updateEmployeeRecord(
     date_of_birth: data.date_of_birth ?? existing.date_of_birth,
     place_of_birth: data.place_of_birth !== undefined ? data.place_of_birth : existing.place_of_birth,
     nationality: data.nationality ?? existing.nationality,
+    ethnicity: data.ethnicity !== undefined ? data.ethnicity : existing.ethnicity,
+    hometown: data.hometown !== undefined ? data.hometown : existing.hometown,
+    education_level:
+      data.education_level !== undefined ? data.education_level : existing.education_level,
+    professional_level:
+      data.professional_level !== undefined
+        ? data.professional_level
+        : existing.professional_level,
+    major: data.major !== undefined ? data.major : existing.major,
+    school_name: data.school_name !== undefined ? data.school_name : existing.school_name,
     id_card_number: data.id_card_number ?? existing.id_card_number,
     id_card_issue_date:
       data.id_card_issue_date !== undefined ? data.id_card_issue_date : existing.id_card_issue_date,
@@ -805,6 +927,9 @@ export async function updateEmployeeRecord(
     `UPDATE ${table}
      SET full_name = @full_name, gender = @gender, date_of_birth = @date_of_birth,
          place_of_birth = @place_of_birth, nationality = @nationality,
+         ethnicity = @ethnicity, hometown = @hometown,
+         education_level = @education_level, professional_level = @professional_level,
+         major = @major, school_name = @school_name,
          id_card_number = @id_card_number, id_card_issue_date = @id_card_issue_date,
          id_card_issue_place = @id_card_issue_place, permanent_address = @permanent_address,
          current_address = @current_address, phone = @phone, email = @email,
@@ -822,6 +947,12 @@ export async function updateEmployeeRecord(
       { name: 'date_of_birth', value: merged.date_of_birth },
       { name: 'place_of_birth', value: merged.place_of_birth },
       { name: 'nationality', value: merged.nationality },
+      { name: 'ethnicity', value: merged.ethnicity },
+      { name: 'hometown', value: merged.hometown },
+      { name: 'education_level', value: merged.education_level },
+      { name: 'professional_level', value: merged.professional_level },
+      { name: 'major', value: merged.major },
+      { name: 'school_name', value: merged.school_name },
       { name: 'id_card_number', value: merged.id_card_number },
       { name: 'id_card_issue_date', value: merged.id_card_issue_date },
       { name: 'id_card_issue_place', value: merged.id_card_issue_place },
@@ -1167,6 +1298,7 @@ export async function generateReportRows(filters: {
     work_unit_name: e.work_unit_name,
     position_name: e.position_name,
     hire_date: e.hire_date,
+    tenure_label: calculateTenureLabel(e.hire_date),
     work_status: e.work_status,
     termination_date: e.termination_date || '—',
     missing_docs_count: Number(e.missing_docs_count),
@@ -1184,6 +1316,7 @@ export async function generateReportRows(filters: {
       { key: 'work_unit_name', label: 'Bộ phận' },
       { key: 'position_name', label: 'Chức vụ' },
       { key: 'hire_date', label: 'Ngày vào làm' },
+      { key: 'tenure_label', label: 'Thâm niên' },
       { key: 'work_status', label: 'Trạng thái' },
       ...(filters.reportType === 'resigned'
         ? [{ key: 'termination_date', label: 'Ngày nghỉ việc' }]

@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import ExcelJS from 'exceljs';
@@ -570,6 +569,7 @@ app.get('/api/employees/export', requireAuth, async (req: AuthRequest, res) => {
       { header: 'Bộ phận', key: 'work_unit_name', width: 18 },
       { header: 'Chức vụ', key: 'position_name', width: 18 },
       { header: 'Ngày vào làm', key: 'hire_date', width: 14 },
+      { header: 'Thâm niên', key: 'tenure_label', width: 18 },
       { header: 'Loại hợp đồng', key: 'contract_type', width: 24 },
       { header: 'Trạng thái', key: 'work_status', width: 16 },
     ];
@@ -716,6 +716,12 @@ app.post('/api/employees', requireAuth, async (req: AuthRequest, res) => {
         date_of_birth: String(body['date_of_birth']),
         place_of_birth: body['place_of_birth'] ? String(body['place_of_birth']) : null,
         nationality: body['nationality'] ? String(body['nationality']) : 'Việt Nam',
+        ethnicity: body['ethnicity'] ? String(body['ethnicity']) : null,
+        hometown: body['hometown'] ? String(body['hometown']) : null,
+        education_level: body['education_level'] ? String(body['education_level']) : null,
+        professional_level: body['professional_level'] ? String(body['professional_level']) : null,
+        major: body['major'] ? String(body['major']) : null,
+        school_name: body['school_name'] ? String(body['school_name']) : null,
         id_card_number: String(body['id_card_number']),
         id_card_issue_date: body['id_card_issue_date'] ? String(body['id_card_issue_date']) : null,
         id_card_issue_place: body['id_card_issue_place'] ? String(body['id_card_issue_place']) : null,
@@ -1496,25 +1502,6 @@ app.get('/api/audit-logs', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.get('/api/system/sql-setup', requireAuth, async (req: AuthRequest, res) => {
-  const user = req.authUser!;
-  if (user.role !== 'admin' && user.role !== 'hcns') {
-    res.status(403).json({ error: 'Không có quyền xem cấu hình hệ thống.' });
-    return;
-  }
-  try {
-    const sqlPath = path.resolve(process.cwd(), 'sql', 'tungyang_hrm_sqlserver.sql');
-    const sqlScript = fs.existsSync(sqlPath) ? fs.readFileSync(sqlPath, 'utf8') : '';
-    res.json({
-      dbInfo: getDbConnectionInfo(),
-      sqlScript,
-    });
-  } catch (err) {
-    console.error('Read SQL setup failed:', err);
-    res.status(500).json({ error: 'Không thể đọc tệp cấu hình SQL Server.' });
-  }
-});
-
 // ---------------------------------------------------------------------------
 // VITE DEV MIDDLEWARE / STATIC PRODUCTION SERVING
 // ---------------------------------------------------------------------------
@@ -1536,8 +1523,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, 'localhost', () => {
-    console.log(`TungYang HRM server listening on http://localhost:${PORT} (DB: ${getDbEngine()})`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`TungYang HRM server listening on http://0.0.0.0:${PORT} (DB: ${getDbEngine()})`);
   });
 }
 

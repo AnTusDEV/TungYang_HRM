@@ -69,11 +69,9 @@ Yêu cầu máy đã cài **Node.js 22 trở lên**.
 npm install
 ```
 
-### Bước 2: Khởi tạo cơ sở dữ liệu Microsoft SQL Server
+### Bước 2: Chuẩn bị cơ sở dữ liệu Microsoft SQL Server
 1. Mở **SQL Server Management Studio (SSMS)** và đăng nhập vào máy chủ SQL Server (ví dụ `SERVER_LAN`).
-2. Tạo sẵn một Database (ví dụ `TungYang_HRM`) hoặc nhờ quản trị viên DB cấp quyền trên Database mục tiêu.
-3. Chọn đúng Database mục tiêu trên thanh công cụ SSMS, mở file `sql/tungyang_hrm_sqlserver.sql` và nhấn **Execute**.
-   - Script sẽ tạo 13 bảng dữ liệu (`departments`, `work_units`, `positions`, `users`, `employees`, `employee_contracts`, `employee_insurances`, `employee_dependents`, `employee_documents_checklist`, `employee_histories`, `employee_salary_histories`, `employee_notes`, `employee_audit_logs`) và nạp danh mục 7 phòng ban, 20 bộ phận, 9 chức vụ (không tạo nhân viên mẫu).
+2. Đảm bảo Database mục tiêu (ví dụ `TungYang_HRM`) đã được tạo và có đầy đủ 13 bảng dữ liệu (`departments`, `work_units`, `positions`, `users`, `employees`, `employee_contracts`, `employee_insurances`, `employee_dependents`, `employee_documents_checklist`, `employee_histories`, `employee_salary_histories`, `employee_notes`, `employee_audit_logs`) cùng danh mục phòng ban, bộ phận, chức vụ.
 
 ### Bước 3: Cấu hình file `.env`
 Tạo file **`.env`** tại thư mục gốc dự án (tham khảo từ `.env.example`):
@@ -119,8 +117,6 @@ Mở trình duyệt tại `http://localhost:3000`. Khi database chưa có tài k
 
 ```text
 ├── server.ts                        # Express API server & phục vụ Vite/SPA
-├── sql/
-│   └── tungyang_hrm_sqlserver.sql   # Script T-SQL tạo bảng và danh mục chuẩn cho SQL Server
 ├── src/
 │   ├── App.tsx                      # Khung giao diện chính & điều hướng module
 │   ├── lib/api.ts                   # Gọi API, tải/nhập file Excel kèm Bearer token

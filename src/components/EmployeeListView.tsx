@@ -24,6 +24,7 @@ interface EmployeeListViewProps {
   positions: Position[];
   initialStatusFilter?: string;
   onOpenEmployee: (id: number) => void;
+  onRefreshCatalogs?: () => void;
   onNotify: (type: 'success' | 'error', msg: string) => void;
 }
 
@@ -34,6 +35,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
   positions,
   initialStatusFilter = '',
   onOpenEmployee,
+  onRefreshCatalogs,
   onNotify,
 }) => {
   const canEdit = currentUser.role === 'admin' || currentUser.role === 'hcns';
@@ -539,8 +541,11 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                       <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
                         {emp.position_name}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-600 whitespace-nowrap">
-                        {emp.hire_date}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="font-mono text-xs text-slate-700">{emp.hire_date}</div>
+                        {emp.tenure_label && (
+                          <div className="text-[11px] text-slate-500">TN: {emp.tenure_label}</div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-xs text-slate-700 whitespace-nowrap">
                         <div>{emp.contract_type || 'Chưa có HĐ'}</div>
@@ -643,6 +648,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
         onClose={() => setShowImportModal(false)}
         onImported={() => {
           setShowImportModal(false);
+          onRefreshCatalogs?.();
           void loadEmployees();
         }}
         onNotify={onNotify}

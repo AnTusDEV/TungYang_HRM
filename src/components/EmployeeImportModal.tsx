@@ -159,8 +159,7 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
                 Bước 1: Chuẩn bị file Excel theo mẫu TungYang HRM
               </div>
               <p className="text-xs text-slate-600">
-                File mẫu gồm sheet <span className="font-mono font-medium">NhapNhanVien</span> và sheet{' '}
-                <span className="font-mono font-medium">HuongDan_DanhMuc</span> chứa danh sách Phòng ban, Bộ phận, Chức vụ hiện hành.
+                Hỗ trợ file theo mẫu chuẩn (MÃ NV, Họ tên, Phòng, Vị trí công việc, CMTND, Quê quán, Trình độ, Thời gian vào, Hợp đồng...). Hệ thống tự tính <strong className="text-slate-800">Thâm niên</strong> từ ngày vào tới hiện tại.
               </p>
             </div>
             <button
@@ -293,9 +292,10 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
                           <th className="py-2.5 px-3">Dòng</th>
                           <th className="py-2.5 px-3">Mã NV</th>
                           <th className="py-2.5 px-3">Họ và tên</th>
-                          <th className="py-2.5 px-3">Phòng ban / Bộ phận</th>
-                          <th className="py-2.5 px-3">Chức vụ</th>
-                          <th className="py-2.5 px-3">Ngày vào</th>
+                          <th className="py-2.5 px-3">Phòng / Bộ phận</th>
+                          <th className="py-2.5 px-3">Vị trí / Chức vụ</th>
+                          <th className="py-2.5 px-3">Ngày vào & Thâm niên</th>
+                          <th className="py-2.5 px-3">Hợp đồng</th>
                           <th className="py-2.5 px-3">Kiểm tra</th>
                         </tr>
                       </thead>
@@ -321,8 +321,14 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
                             <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
                               {row.position_name}
                             </td>
-                            <td className="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">
-                              {row.hire_date}
+                            <td className="py-2 px-3 whitespace-nowrap">
+                              <div className="font-mono text-slate-700">{row.hire_date}</div>
+                              {row.tenure_label && row.tenure_label !== '—' && (
+                                <div className="text-[11px] text-blue-700">{row.tenure_label}</div>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                              {row.contract_type || '—'}
                             </td>
                             <td className="py-2 px-3">
                               {row.valid ? (

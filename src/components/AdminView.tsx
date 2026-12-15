@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Database, Plus, ShieldCheck } from 'lucide-react';
+import { Plus, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import type { AuditLog, AuthUser, Department, UserRole } from '../types/hrm.ts';
 import { ROLE_LABELS, StatusLabel } from './StatusLabel.tsx';
 
 interface AdminViewProps {
-  section: 'users' | 'audit' | 'sql';
+  section: 'users' | 'audit';
   departments: Department[];
   onNotify: (type: 'success' | 'error', msg: string) => void;
 }
@@ -13,15 +13,6 @@ interface AdminViewProps {
 export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNotify }) => {
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
-  const [sqlSetup, setSqlSetup] = useState<{
-    dbInfo: {
-      engine: string;
-      server: string | null;
-      port: number;
-      database: string;
-    };
-    sqlScript: string;
-  } | null>(null);
   const [loading, setLoading] = useState(true);
 
   // New user form
@@ -39,15 +30,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNo
       if (section === 'users') {
         const res = await apiFetch<{ users: AuthUser[] }>('/api/users');
         setUsers(res.users);
-      } else if (section === 'audit') {
+      } else {
         const res = await apiFetch<{ logs: AuditLog[] }>('/api/audit-logs');
         setLogs(res.logs);
-      } else {
-        const res = await apiFetch<{
-          dbInfo: { engine: string; server: string | null; port: number; database: string };
-          sqlScript: string;
-        }>('/api/system/sql-setup');
-        setSqlSetup(res);
       }
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Không thể tải dữ liệu.');
@@ -104,12 +89,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNo
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Cập nhật thất bại.');
     }
-  }
-
-  async function copySql() {
-    if (!sqlSetup?.sqlScript) return;
-    await navigator.clipboard.writeText(sqlSetup.sqlScript);
-    onNotify('success', 'Đã sao chép toàn bộ câu lệnh SQL Server vào bộ nhớ tạm.');
   }
 
   if (loading) {
@@ -282,122 +261,46 @@ export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNo
     );
   }
 
-  if (section === 'audit') {
-    return (
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Nhật ký thao tác hệ thống</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Ghi nhận tự động các thao tác thêm, sửa, lưu trữ, phân quyền và xuất báo cáo Excel
-            </p>
-          </div>
-          <ShieldCheck className="w-5 h-5 text-slate-400" />
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-              <tr>
-                <th className="py-3 px-4">Thời gian (UTC)</th>
-                <th className="py-3 px-4">Người thực hiện</th>
-                <th className="py-3 px-4">Vai trò</th>
-                <th className="py-3 px-4">Hành động</th>
-                <th className="py-3 px-4">Bảng dữ liệu</th>
-                <th className="py-3 px-4">Nội dung</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {logs.map((l) => (
-                <tr key={l.id}>
-                  <td className="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap">
-                    {l.created_at.replace('T', ' ').slice(0, 19)}
-                  </td>
-                  <td className="py-2.5 px-4 font-medium text-slate-900">{l.actor_name}</td>
-                  <td className="py-2.5 px-4 text-slate-600">
-                    {ROLE_LABELS[l.actor_role] || l.actor_role}
-                  </td>
-                  <td className="py-2.5 px-4 font-mono text-blue-700 font-semibold">{l.action}</td>
-                  <td className="py-2.5 px-4 font-mono text-slate-600">{l.entity_table}</td>
-                  <td className="py-2.5 px-4 text-slate-700">{l.summary}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
-              <Database className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Cấu hình Microsoft SQL Server trên Windows Server
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Chế độ hiện tại:{' '}
-                <strong className="font-mono text-slate-800">
-                  {sqlSetup?.dbInfo.engine === 'mssql'
-                    ? `SQL Server (${sqlSetup.dbInfo.server}:${sqlSetup.dbInfo.port} / ${sqlSetup.dbInfo.database})`
-                    : 'SQLite cục bộ xem trước (chưa cấu hình DB_SERVER)'}
-                </strong>
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={copySql}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            Sao chép Script SQL
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-4">
-          <div>
-            <div className="font-semibold text-slate-900 mb-1.5">
-              Bước 1: Tạo Database trên SQL Server Management Studio (SSMS)
-            </div>
-            <p className="leading-relaxed">
-              Mở SSMS trên Windows Server, sao chép toàn bộ nội dung script T-SQL bên dưới (hoặc file{' '}
-              <code className="font-mono bg-white px-1 py-0.5 rounded border border-slate-200">
-                sql/tungyang_hrm_sqlserver.sql
-              </code>
-              ) và nhấn <strong>Execute</strong> để tạo 13 bảng nghiệp vụ, khóa chính, khóa ngoại, index và 20 bộ phận ban đầu.
-            </p>
-          </div>
-          <div>
-            <div className="font-semibold text-slate-900 mb-1.5">
-              Bước 2: Cấu hình file <code className="font-mono">.env</code> trên Windows Server
-            </div>
-            <pre className="font-mono bg-white p-2.5 rounded border border-slate-200 text-[11px] overflow-x-auto">
-{`DB_TYPE=mssql
-DB_SERVER=localhost
-DB_PORT=1433
-DB_NAME=TungYang_HRM
-DB_USER=tungyang_app
-DB_PASSWORD=MatKhauManhCuaBan
-DB_ENCRYPT=false
-DB_TRUST_SERVER_CERTIFICATE=true`}
-            </pre>
-          </div>
-        </div>
-
+    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
         <div>
-          <div className="text-xs font-semibold text-slate-700 mb-2">
-            Nội dung script T-SQL (<span className="font-mono">sql/tungyang_hrm_sqlserver.sql</span>)
-          </div>
-          <pre className="font-mono text-[11px] leading-relaxed bg-slate-950 text-slate-100 p-4 rounded-xl overflow-x-auto max-h-[480px]">
-            {sqlSetup?.sqlScript}
-          </pre>
+          <h2 className="text-base font-semibold text-slate-900">Nhật ký thao tác hệ thống</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Ghi nhận tự động các thao tác thêm, sửa, lưu trữ, phân quyền và xuất báo cáo Excel
+          </p>
         </div>
+        <ShieldCheck className="w-5 h-5 text-slate-400" />
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+            <tr>
+              <th className="py-3 px-4">Thời gian (UTC)</th>
+              <th className="py-3 px-4">Người thực hiện</th>
+              <th className="py-3 px-4">Vai trò</th>
+              <th className="py-3 px-4">Hành động</th>
+              <th className="py-3 px-4">Bảng dữ liệu</th>
+              <th className="py-3 px-4">Nội dung</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {logs.map((l) => (
+              <tr key={l.id}>
+                <td className="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap">
+                  {l.created_at.replace('T', ' ').slice(0, 19)}
+                </td>
+                <td className="py-2.5 px-4 font-medium text-slate-900">{l.actor_name}</td>
+                <td className="py-2.5 px-4 text-slate-600">
+                  {ROLE_LABELS[l.actor_role] || l.actor_role}
+                </td>
+                <td className="py-2.5 px-4 font-mono text-blue-700 font-semibold">{l.action}</td>
+                <td className="py-2.5 px-4 font-mono text-slate-600">{l.entity_table}</td>
+                <td className="py-2.5 px-4 text-slate-700">{l.summary}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

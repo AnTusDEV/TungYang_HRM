@@ -78,6 +78,7 @@ export interface EmployeeListItem {
   position_name: string;
   job_position: string | null;
   hire_date: string;
+  tenure_label?: string;
   contract_type: string | null;
   work_status: WorkStatus;
   probation_end_date: string | null;
@@ -88,6 +89,12 @@ export interface EmployeeListItem {
 export interface EmployeeDetail extends Omit<EmployeeListItem, 'id_card_masked'> {
   place_of_birth: string | null;
   nationality: string;
+  ethnicity: string | null;
+  hometown: string | null;
+  education_level: string | null;
+  professional_level: string | null;
+  major: string | null;
+  school_name: string | null;
   id_card_number: string;
   id_card_issue_date: string | null;
   id_card_issue_place: string | null;
@@ -262,6 +269,8 @@ export interface EmployeeImportRowPreview {
   work_unit_name: string;
   position_name: string;
   hire_date: string;
+  tenure_label?: string;
+  contract_type?: string | null;
   work_status: string;
   valid: boolean;
   error?: string;

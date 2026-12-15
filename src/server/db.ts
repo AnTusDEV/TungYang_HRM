@@ -338,6 +338,12 @@ function initSqliteSchemaAndSeed(db: DatabaseSync): void {
       date_of_birth TEXT NOT NULL,
       place_of_birth TEXT,
       nationality TEXT NOT NULL DEFAULT 'Việt Nam',
+      ethnicity TEXT,
+      hometown TEXT,
+      education_level TEXT,
+      professional_level TEXT,
+      major TEXT,
+      school_name TEXT,
       id_card_number TEXT NOT NULL,
       id_card_issue_date TEXT,
       id_card_issue_place TEXT,
@@ -497,6 +503,23 @@ function initSqliteSchemaAndSeed(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS IX_audit_created_at ON employee_audit_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS IX_audit_employee_id ON employee_audit_logs(employee_id);
   `);
+
+  // Ensure new profile columns exist on pre-existing SQLite databases
+  const existingCols = new Set(
+    (db.prepare('PRAGMA table_info(employees)').all() as { name: string }[]).map((c) => c.name),
+  );
+  for (const col of [
+    'ethnicity',
+    'hometown',
+    'education_level',
+    'professional_level',
+    'major',
+    'school_name',
+  ]) {
+    if (!existingCols.has(col)) {
+      db.exec(`ALTER TABLE employees ADD COLUMN ${col} TEXT;`);
+    }
+  }
 
   const deptCount = db.prepare('SELECT COUNT(*) AS cnt FROM departments').get() as { cnt: number };
   if (deptCount.cnt > 0) return;

@@ -219,6 +219,12 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
           date_of_birth: personalForm.date_of_birth,
           place_of_birth: personalForm.place_of_birth,
           nationality: personalForm.nationality,
+          ethnicity: personalForm.ethnicity,
+          hometown: personalForm.hometown,
+          education_level: personalForm.education_level,
+          professional_level: personalForm.professional_level,
+          major: personalForm.major,
+          school_name: personalForm.school_name,
           id_card_number: personalForm.id_card_number,
           id_card_issue_date: personalForm.id_card_issue_date,
           id_card_issue_place: personalForm.id_card_issue_place,
@@ -500,6 +506,10 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
               <div className="font-mono font-semibold text-slate-900 mt-0.5">{emp.hire_date}</div>
             </div>
             <div>
+              <div className="text-slate-400">Thâm niên (tự tính)</div>
+              <div className="font-semibold text-blue-700 mt-0.5">{emp.tenure_label || '—'}</div>
+            </div>
+            <div>
               <div className="text-slate-400">Điện thoại</div>
               <div className="font-mono font-semibold text-slate-900 mt-0.5">{emp.phone}</div>
             </div>
@@ -620,6 +630,48 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                   value={editingPersonal ? personalForm.nationality || '' : emp.nationality}
                   editing={editingPersonal}
                   onChange={(v) => setPersonalForm({ ...personalForm, nationality: v })}
+                />
+                <Field
+                  label="Dân tộc"
+                  value={editingPersonal ? personalForm.ethnicity || '' : emp.ethnicity || '—'}
+                  editing={editingPersonal}
+                  onChange={(v) => setPersonalForm({ ...personalForm, ethnicity: v })}
+                />
+                <Field
+                  label="Quê quán"
+                  value={editingPersonal ? personalForm.hometown || '' : emp.hometown || '—'}
+                  editing={editingPersonal}
+                  onChange={(v) => setPersonalForm({ ...personalForm, hometown: v })}
+                />
+                <Field
+                  label="Trình độ văn hóa"
+                  value={
+                    editingPersonal ? personalForm.education_level || '' : emp.education_level || '—'
+                  }
+                  editing={editingPersonal}
+                  onChange={(v) => setPersonalForm({ ...personalForm, education_level: v })}
+                />
+                <Field
+                  label="Trình độ chuyên môn"
+                  value={
+                    editingPersonal
+                      ? personalForm.professional_level || ''
+                      : emp.professional_level || '—'
+                  }
+                  editing={editingPersonal}
+                  onChange={(v) => setPersonalForm({ ...personalForm, professional_level: v })}
+                />
+                <Field
+                  label="Chuyên ngành"
+                  value={editingPersonal ? personalForm.major || '' : emp.major || '—'}
+                  editing={editingPersonal}
+                  onChange={(v) => setPersonalForm({ ...personalForm, major: v })}
+                />
+                <Field
+                  label="Tên trường"
+                  value={editingPersonal ? personalForm.school_name || '' : emp.school_name || '—'}
+                  editing={editingPersonal}
+                  onChange={(v) => setPersonalForm({ ...personalForm, school_name: v })}
                 />
                 <Field
                   label="Số CCCD"
@@ -748,6 +800,10 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                     value={editingWork ? workForm.hire_date || '' : emp.hire_date}
                     editing={editingWork}
                     onChange={(v) => setWorkForm({ ...workForm, hire_date: v })}
+                  />
+                  <Field
+                    label="Thâm niên (tự động tính đến hiện tại)"
+                    value={emp.tenure_label || '—'}
                   />
 
                   <div>

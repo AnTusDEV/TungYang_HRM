@@ -3,7 +3,6 @@ import {
   Building2,
   CheckCircle2,
   ClipboardList,
-  Database,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
@@ -22,10 +21,10 @@ import { EmployeeDetailView, type DetailTabKey } from './components/EmployeeDeta
 import { EmployeeListView } from './components/EmployeeListView.tsx';
 import { ReportsView } from './components/ReportsView.tsx';
 import { ROLE_LABELS } from './components/StatusLabel.tsx';
-import { apiFetch, setAuthToken } from './lib/api.ts';
+import { apiFetch, getAuthToken, setAuthToken } from './lib/api.ts';
 import type { AuthUser, Department, Position, WorkUnit } from './types/hrm.ts';
 
-type NavKey = 'dashboard' | 'employees' | 'catalogs' | 'reports' | 'users' | 'audit' | 'sql';
+type NavKey = 'dashboard' | 'employees' | 'catalogs' | 'reports' | 'users' | 'audit';
 
 export default function App() {
   const [authStatusLoading, setAuthStatusLoading] = useState(true);
@@ -62,6 +61,17 @@ export default function App() {
       }>('/api/auth/status');
       setInitialized(res.initialized);
       setAdminPasscodeEnabled(res.adminPasscodeEnabled);
+
+      const savedToken = getAuthToken();
+      if (savedToken && res.initialized) {
+        try {
+          const me = await apiFetch<{ user: AuthUser }>('/api/auth/me');
+          setCurrentUser(me.user);
+        } catch {
+          setAuthToken(null);
+          setCurrentUser(null);
+        }
+      }
     } catch {
       // handled gracefully
     } finally {
@@ -152,12 +162,6 @@ export default function App() {
       icon: ClipboardList,
       visible: currentUser.role === 'admin',
     },
-    {
-      key: 'sql',
-      label: 'Cấu hình SQL Server',
-      icon: Database,
-      visible: currentUser.role === 'admin' || currentUser.role === 'hcns',
-    },
   ];
 
   const pageTitles: Record<NavKey, string> = {
@@ -167,7 +171,6 @@ export default function App() {
     reports: 'Báo cáo nhân sự & Xuất Excel',
     users: 'Quản lý tài khoản & Phân quyền',
     audit: 'Nhật ký thao tác hệ thống',
-    sql: 'Cấu hình cơ sở dữ liệu SQL Server',
   };
 
   return (
@@ -327,6 +330,9 @@ export default function App() {
               positions={positions}
               initialStatusFilter={employeeStatusFilter}
               onOpenEmployee={(id) => handleOpenEmployee(id, 'personal')}
+              onRefreshCatalogs={() => {
+                void loadCatalogs();
+              }}
               onNotify={notify}
             />
           )}
@@ -362,7 +368,7 @@ export default function App() {
             />
           )}
 
-          {(activeNav === 'users' || activeNav === 'audit' || activeNav === 'sql') && (
+          {(activeNav === 'users' || activeNav === 'audit') && (
             <AdminView
               section={activeNav}
               departments={departments}
