@@ -1,0 +1,6 @@
+{
+  "name": "TungYang HRM",
+  "description": "Hệ thống quản lý hồ sơ nhân sự doanh nghiệp sản xuất TungYang - Quản lý nhân viên, hợp đồng, bảo hiểm, hồ sơ giấy và báo cáo HCNS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
