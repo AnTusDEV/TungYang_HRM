@@ -640,8 +640,11 @@ export async function importEmployeesFromExcelBuffer(
     if (!phone) rowErrors.push('Thiếu Số điện thoại');
     if (!hireParsed) rowErrors.push('Thời gian vào làm không hợp lệ hoặc bị trống');
 
-    const workStatus = normalizeWorkStatus(statusRaw);
+    let workStatus = normalizeWorkStatus(statusRaw);
     if (!workStatus) rowErrors.push(`Trạng thái làm việc không hợp lệ ("${statusRaw}")`);
+    if (terminationParsed && workStatus && workStatus !== 'Nghỉ việc') {
+      workStatus = 'Nghỉ việc';
+    }
 
     // Resolve Department & Work Unit flexibly
     let matchedDept =

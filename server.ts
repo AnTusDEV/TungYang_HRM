@@ -8,6 +8,13 @@ import {
   importEmployeesFromExcelBuffer,
 } from './src/server/excelImport.ts';
 import {
+  buildReportExcelBuffer,
+  getDistinctContractTypes,
+  getReportPreview,
+  getUserReportPresets,
+  saveUserReportPreset,
+} from './src/server/reportEngine.ts';
+import {
   createEmployeeRecord,
   createUserAccount,
   findUserForLogin,
@@ -38,7 +45,7 @@ import {
   verifyPassword,
   verifySessionToken,
 } from './src/server/security.ts';
-import type { AuthUser, UserRole } from './src/types/hrm.ts';
+import type { AuthUser, ReportFilterPayload, ReportGroupKey, UserRole } from './src/types/hrm.ts';
 
 interface AuthRequest extends Request {
   authUser?: AuthUser;
@@ -1185,6 +1192,114 @@ app.delete('/api/dependents/:dependentId', requireAuth, async (req: AuthRequest,
 });
 
 // Paper Document Checklist (Status only, NO files!)
+app.put('/api/employees/:id/checklist', requireAuth, async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  if (!canWriteEmployees(user)) {
+    res.status(403).json({ error: 'Không có quyền cập nhật tình trạng hồ sơ giấy.' });
+    return;
+  }
+  try {
+    const empId = Number(req.params['id']);
+    const { items } = req.body as {
+      items?: Array<{
+        id: number;
+        status: string;
+        received_date?: string | null;
+        confirmed_by?: string | null;
+        notes?: string | null;
+      }>;
+    };
+
+    if (!Array.isArray(items) || items.length === 0) {
+      res.status(400).json({ error: 'Không có dữ liệu hồ sơ giấy cần lưu.' });
+      return;
+    }
+
+    const allowedStatuses = ['Chưa nhận', 'Đã nhận', 'Cần bổ sung', 'Không áp dụng'];
+    for (const item of items) {
+      if (!Number.isInteger(Number(item.id)) || !allowedStatuses.includes(item.status)) {
+        res.status(400).json({ error: 'Trạng thái hoặc mã loại hồ sơ giấy không hợp lệ.' });
+        return;
+      }
+    }
+
+    const engine = getDbEngine();
+    const table = engine === 'mssql' ? 'dbo.employee_documents_checklist' : 'employee_documents_checklist';
+    const nowExpr = engine === 'mssql' ? 'SYSUTCDATETIME()' : "datetime('now')";
+
+    const existingRes = await dbQuery<{
+      id: number;
+      document_type: string;
+      status: string;
+      received_date: string | null;
+      confirmed_by: string | null;
+      notes: string | null;
+    }>(
+      `SELECT id, document_type, status, received_date, confirmed_by, notes
+       FROM ${table}
+       WHERE employee_id = @empId;`,
+      [{ name: 'empId', value: empId }],
+    );
+    const existingMap = new Map(existingRes.rows.map((r) => [r.id, r]));
+
+    const changedTypes: string[] = [];
+    for (const item of items) {
+      const docId = Number(item.id);
+      const prev = existingMap.get(docId);
+      if (!prev) continue;
+
+      const nextStatus = item.status;
+      const nextDate = item.received_date?.trim() || null;
+      const nextConfirmed =
+        item.confirmed_by?.trim() || (nextStatus === 'Đã nhận' ? user.full_name : null);
+      const nextNotes = item.notes?.trim() || null;
+
+      const changed =
+        prev.status !== nextStatus ||
+        (prev.received_date || null) !== nextDate ||
+        (prev.confirmed_by || null) !== nextConfirmed ||
+        (prev.notes || null) !== nextNotes;
+
+      if (!changed) continue;
+
+      await dbQuery(
+        `UPDATE ${table}
+         SET status = @status, received_date = @received_date, confirmed_by = @confirmed_by,
+             notes = @notes, updated_by = @updated_by, updated_at = ${nowExpr}
+         WHERE id = @docId AND employee_id = @empId;`,
+        [
+          { name: 'docId', value: docId },
+          { name: 'empId', value: empId },
+          { name: 'status', value: nextStatus },
+          { name: 'received_date', value: nextDate },
+          { name: 'confirmed_by', value: nextConfirmed },
+          { name: 'notes', value: nextNotes },
+          { name: 'updated_by', value: user.full_name },
+        ],
+      );
+      changedTypes.push(`${prev.document_type}: ${nextStatus}`);
+    }
+
+    if (changedTypes.length > 0) {
+      await writeAuditLog({
+        actor_user_id: user.id,
+        actor_name: user.full_name,
+        actor_role: user.role,
+        action: 'UPDATE',
+        entity_table: 'employee_documents_checklist',
+        entity_id: empId,
+        employee_id: empId,
+        summary: `Cập nhật ${changedTypes.length} mục hồ sơ giấy (${changedTypes.slice(0, 3).join(', ')}${changedTypes.length > 3 ? '...' : ''})`,
+      });
+    }
+
+    res.json({ ok: true, updatedCount: changedTypes.length });
+  } catch (err) {
+    console.error('Batch update checklist error:', err);
+    res.status(500).json({ error: 'Không thể cập nhật danh sách hồ sơ giấy.' });
+  }
+});
+
 app.put('/api/employees/:id/checklist/:docId', requireAuth, async (req: AuthRequest, res) => {
   const user = req.authUser!;
   if (!canWriteEmployees(user)) {
@@ -1236,51 +1351,6 @@ app.put('/api/employees/:id/checklist/:docId', requireAuth, async (req: AuthRequ
   }
 });
 
-// Salary History (Sensitive!)
-app.post('/api/employees/:id/salaries', requireAuth, async (req: AuthRequest, res) => {
-  const user = req.authUser!;
-  if (!canWriteEmployees(user)) {
-    res.status(403).json({ error: 'Không có quyền cập nhật lịch sử lương.' });
-    return;
-  }
-  try {
-    const empId = Number(req.params['id']);
-    const { effective_date, base_salary, allowance_amount, reason, notes } = req.body as Record<string, unknown>;
-    if (!effective_date || base_salary === undefined) {
-      res.status(400).json({ error: 'Ngày hiệu lực và lương cơ bản là bắt buộc.' });
-      return;
-    }
-    const id = await dbInsert(
-      'employee_salary_histories',
-      ['employee_id', 'effective_date', 'base_salary', 'allowance_amount', 'currency', 'reason', 'notes', 'created_by'],
-      [
-        { name: 'employee_id', value: empId },
-        { name: 'effective_date', value: String(effective_date) },
-        { name: 'base_salary', value: Number(base_salary) },
-        { name: 'allowance_amount', value: Number(allowance_amount || 0) },
-        { name: 'currency', value: 'VND' },
-        { name: 'reason', value: reason ? String(reason) : null },
-        { name: 'notes', value: notes ? String(notes) : null },
-        { name: 'created_by', value: user.full_name },
-      ],
-    );
-    await writeAuditLog({
-      actor_user_id: user.id,
-      actor_name: user.full_name,
-      actor_role: user.role,
-      action: 'CREATE',
-      entity_table: 'employee_salary_histories',
-      entity_id: id,
-      employee_id: empId,
-      summary: `Điều chỉnh lịch sử lương cho nhân viên #${empId}`,
-    });
-    res.status(201).json({ id });
-  } catch (err) {
-    console.error('Salary error:', err);
-    res.status(500).json({ error: 'Không thể lưu lịch sử lương.' });
-  }
-});
-
 // Notes
 app.post('/api/employees/:id/notes', requireAuth, async (req: AuthRequest, res) => {
   const user = req.authUser!;
@@ -1317,6 +1387,162 @@ app.post('/api/employees/:id/notes', requireAuth, async (req: AuthRequest, res) 
 // ---------------------------------------------------------------------------
 // REPORTS & EXCEL EXPORT
 // ---------------------------------------------------------------------------
+function sanitizeReportFilters(raw: Partial<ReportFilterPayload> | undefined): ReportFilterPayload {
+  const numOrNull = (v: unknown): number | null => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const strOrEmpty = (v: unknown): string | undefined =>
+    typeof v === 'string' && v.trim() ? v.trim() : undefined;
+
+  return {
+    reportType: strOrEmpty(raw?.reportType) || 'hr_all',
+    fromDate: strOrEmpty(raw?.fromDate),
+    toDate: strOrEmpty(raw?.toDate),
+    departmentId: numOrNull(raw?.departmentId),
+    workUnitId: numOrNull(raw?.workUnitId),
+    positionId: numOrNull(raw?.positionId),
+    workStatus: strOrEmpty(raw?.workStatus),
+    gender: strOrEmpty(raw?.gender),
+    minAge: numOrNull(raw?.minAge),
+    maxAge: numOrNull(raw?.maxAge),
+    hireFromDate: strOrEmpty(raw?.hireFromDate),
+    hireToDate: strOrEmpty(raw?.hireToDate),
+    contractType: strOrEmpty(raw?.contractType),
+    docStatus: strOrEmpty(raw?.docStatus),
+    hasDependents:
+      raw?.hasDependents === 'yes' || raw?.hasDependents === 'no' ? raw.hasDependents : '',
+    taxDependentStatus:
+      raw?.taxDependentStatus === 'active' ||
+      raw?.taxDependentStatus === 'pending' ||
+      raw?.taxDependentStatus === 'ended' ||
+      raw?.taxDependentStatus === 'none'
+        ? raw.taxDependentStatus
+        : '',
+  };
+}
+
+app.get('/api/reports/meta', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const [contractTypes, presets] = await Promise.all([
+      getDistinctContractTypes(),
+      getUserReportPresets(user.id),
+    ]);
+    res.json({
+      contractTypes,
+      presets,
+      allowSensitive: canViewSensitive(user),
+      canExport: canExportReports(user),
+    });
+  } catch (err) {
+    console.error('Report meta error:', err);
+    res.status(500).json({ error: 'Không thể tải cấu hình báo cáo.' });
+  }
+});
+
+app.put('/api/reports/presets', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const { reportGroup, columns } = req.body as {
+      reportGroup?: ReportGroupKey;
+      columns?: string[];
+    };
+    const validGroups: ReportGroupKey[] = ['hr', 'contract', 'dependent', 'document', 'insurance', 'movement'];
+    if (!reportGroup || !validGroups.includes(reportGroup) || !Array.isArray(columns)) {
+      res.status(400).json({ error: 'Cấu hình cột báo cáo không hợp lệ.' });
+      return;
+    }
+    const cleanCols = columns.map((c) => String(c)).filter(Boolean).slice(0, 60);
+    const persistedToDb = await saveUserReportPreset(user.id, reportGroup, cleanCols);
+    res.json({ ok: true, persistedToDb });
+  } catch (err) {
+    console.error('Save report preset error:', err);
+    res.status(500).json({ error: 'Không thể lưu cấu hình cột báo cáo.' });
+  }
+});
+
+app.post('/api/reports/preview', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const body = req.body as {
+      filters?: Partial<ReportFilterPayload>;
+      selectedColumns?: string[];
+      page?: number;
+      pageSize?: number;
+    };
+    const filters = sanitizeReportFilters(body?.filters);
+    const selectedColumns = Array.isArray(body?.selectedColumns)
+      ? body.selectedColumns.map(String)
+      : undefined;
+
+    const preview = await getReportPreview({
+      filters,
+      selectedColumns,
+      page: Number(body?.page || 1),
+      pageSize: Number(body?.pageSize || 25),
+      scopeDepartmentId: getScopeDeptId(user),
+      allowSensitive: canViewSensitive(user),
+    });
+    res.json(preview);
+  } catch (err) {
+    console.error('Report preview error:', err);
+    res.status(500).json({ error: 'Không thể xem trước dữ liệu báo cáo.' });
+  }
+});
+
+app.post('/api/reports/export', requireAuth, async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  if (!canExportReports(user)) {
+    res.status(403).json({ error: 'Bạn không có quyền xuất báo cáo Excel.' });
+    return;
+  }
+  try {
+    const body = req.body as {
+      filters?: Partial<ReportFilterPayload>;
+      selectedColumns?: string[];
+    };
+    const filters = sanitizeReportFilters(body?.filters);
+    const selectedColumns = Array.isArray(body?.selectedColumns)
+      ? body.selectedColumns.map(String)
+      : undefined;
+
+    const exported = await buildReportExcelBuffer({
+      filters,
+      selectedColumns,
+      scopeDepartmentId: getScopeDeptId(user),
+      allowSensitive: canViewSensitive(user),
+      generatedBy: user.full_name,
+    });
+
+    await writeAuditLog({
+      actor_user_id: user.id,
+      actor_name: user.full_name,
+      actor_role: user.role,
+      action: 'EXPORT_REPORT',
+      entity_table: 'reports',
+      summary: `Xuất báo cáo Excel "${exported.reportTitle}" (${exported.totalCount} bản ghi, ${exported.columnCount} cột)`,
+      changes_json: JSON.stringify({
+        reportType: filters.reportType,
+        appliedFilters: exported.appliedFilters,
+        totalCount: exported.totalCount,
+        columnCount: exported.columnCount,
+      }),
+    });
+
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    res.send(exported.buffer);
+  } catch (err) {
+    console.error('Report export error:', err);
+    res.status(500).json({ error: 'Không thể xuất báo cáo Excel.' });
+  }
+});
+
 app.get('/api/reports', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = req.authUser!;
@@ -1344,42 +1570,39 @@ app.get('/api/reports/export', requireAuth, async (req: AuthRequest, res) => {
   }
   try {
     const q = req.query;
-    const reportType = typeof q['reportType'] === 'string' ? q['reportType'] : 'all';
-    const result = await generateReportRows({
-      reportType,
-      fromDate: typeof q['fromDate'] === 'string' && q['fromDate'] ? q['fromDate'] : undefined,
-      toDate: typeof q['toDate'] === 'string' && q['toDate'] ? q['toDate'] : undefined,
+    const filters = sanitizeReportFilters({
+      reportType: typeof q['reportType'] === 'string' ? q['reportType'] : 'hr_all',
+      fromDate: typeof q['fromDate'] === 'string' ? q['fromDate'] : undefined,
+      toDate: typeof q['toDate'] === 'string' ? q['toDate'] : undefined,
       departmentId: q['departmentId'] ? Number(q['departmentId']) : null,
+    });
+    const exported = await buildReportExcelBuffer({
+      filters,
       scopeDepartmentId: getScopeDeptId(user),
       allowSensitive: canViewSensitive(user),
+      generatedBy: user.full_name,
     });
 
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Báo cáo TungYang HRM');
-    ws.columns = result.columns.map((c) => ({
-      header: c.label,
-      key: c.key,
-      width: Math.max(16, c.label.length + 6),
-    }));
-    ws.getRow(1).font = { bold: true };
-    result.rows.forEach((r) => ws.addRow(r));
-
-    const buffer = await wb.xlsx.writeBuffer();
     await writeAuditLog({
       actor_user_id: user.id,
       actor_name: user.full_name,
       actor_role: user.role,
       action: 'EXPORT_REPORT',
       entity_table: 'reports',
-      summary: `Xuất báo cáo Excel (${reportType}) - ${result.rows.length} dòng`,
+      summary: `Xuất báo cáo Excel "${exported.reportTitle}" (${exported.totalCount} bản ghi)`,
+      changes_json: JSON.stringify({
+        reportType: filters.reportType,
+        appliedFilters: exported.appliedFilters,
+        totalCount: exported.totalCount,
+      }),
     });
 
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
-    res.setHeader('Content-Disposition', `attachment; filename="TungYang_BaoCao_${reportType}.xlsx"`);
-    res.send(Buffer.from(buffer));
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    res.send(exported.buffer);
   } catch (err) {
     console.error('Report export error:', err);
     res.status(500).json({ error: 'Không thể xuất báo cáo Excel.' });

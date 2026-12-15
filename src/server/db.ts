@@ -502,6 +502,15 @@ function initSqliteSchemaAndSeed(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS IX_audit_created_at ON employee_audit_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS IX_audit_employee_id ON employee_audit_logs(employee_id);
+
+    CREATE TABLE IF NOT EXISTS user_report_presets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      report_group TEXT NOT NULL,
+      columns_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(user_id, report_group)
+    );
   `);
 
   // Ensure new profile columns exist on pre-existing SQLite databases

@@ -14,7 +14,6 @@ import {
   type EmployeeInsurance,
   type EmployeeListItem,
   type EmployeeNote,
-  type EmployeeSalaryHistory,
   type Position,
   type UserRole,
   type WorkUnit,
@@ -741,7 +740,7 @@ export async function createEmployeeRecord(
       { name: 'job_position', value: data.job_position || null },
       { name: 'direct_manager_name', value: data.direct_manager_name || null },
       { name: 'employee_type', value: data.employee_type || 'Chính thức' },
-      { name: 'work_status', value: data.work_status },
+      { name: 'work_status', value: data.termination_date ? 'Nghỉ việc' : data.work_status },
       { name: 'probation_end_date', value: data.probation_end_date || null },
       { name: 'termination_date', value: data.termination_date || null },
       { name: 'termination_reason', value: data.termination_reason || null },
@@ -923,6 +922,15 @@ export async function updateEmployeeRecord(
       data.termination_reason !== undefined ? data.termination_reason : existing.termination_reason,
   };
 
+  // Automatically set status to 'Nghỉ việc' when a termination date is added or updated
+  if (
+    merged.termination_date &&
+    merged.termination_date.trim() !== '' &&
+    (data.termination_date !== existing.termination_date || data.work_status === undefined)
+  ) {
+    merged.work_status = 'Nghỉ việc';
+  }
+
   await dbQuery(
     `UPDATE ${table}
      SET full_name = @full_name, gender = @gender, date_of_birth = @date_of_birth,
@@ -1010,7 +1018,13 @@ export async function updateEmployeeRecord(
       ],
       [
         { name: 'employee_id', value: id },
-        { name: 'effective_date', value: new Date().toISOString().slice(0, 10) },
+        {
+          name: 'effective_date',
+          value:
+            merged.work_status === 'Nghỉ việc' && merged.termination_date
+              ? merged.termination_date
+              : new Date().toISOString().slice(0, 10),
+        },
         { name: 'change_type', value: changeType },
         { name: 'from_department', value: existing.department_name },
         { name: 'to_department', value: toDept },
@@ -1037,7 +1051,6 @@ export async function getEmployeeSubResources(
   dependents: EmployeeDependent[];
   checklist: EmployeeDocumentChecklist[];
   histories: EmployeeHistory[];
-  salaries: EmployeeSalaryHistory[];
   notes: EmployeeNote[];
 }> {
   const engine = getDbEngine();
@@ -1068,20 +1081,12 @@ export async function getEmployeeSubResources(
   ]);
 
   let dependents: EmployeeDependent[] = [];
-  let salaries: EmployeeSalaryHistory[] = [];
   if (allowSensitive) {
-    const [depRes, salRes] = await Promise.all([
-      dbQuery<EmployeeDependent & { is_tax_dependent: number | boolean }>(
-        `SELECT * FROM ${prefix}employee_dependents WHERE employee_id = @empId ORDER BY id DESC;`,
-        p,
-      ),
-      dbQuery<EmployeeSalaryHistory>(
-        `SELECT * FROM ${prefix}employee_salary_histories WHERE employee_id = @empId ORDER BY effective_date DESC, id DESC;`,
-        p,
-      ),
-    ]);
+    const depRes = await dbQuery<EmployeeDependent & { is_tax_dependent: number | boolean }>(
+      `SELECT * FROM ${prefix}employee_dependents WHERE employee_id = @empId ORDER BY id DESC;`,
+      p,
+    );
     dependents = depRes.rows.map((d) => ({ ...d, is_tax_dependent: Boolean(d.is_tax_dependent) }));
-    salaries = salRes.rows;
   }
 
   return {
@@ -1098,7 +1103,6 @@ export async function getEmployeeSubResources(
     dependents,
     checklist: checklistRes.rows,
     histories: historiesRes.rows,
-    salaries,
     notes: notesRes.rows,
   };
 }

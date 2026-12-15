@@ -364,6 +364,8 @@ export default function App() {
             <ReportsView
               currentUser={currentUser}
               departments={departments}
+              workUnits={workUnits}
+              positions={positions}
               onNotify={notify}
             />
           )}

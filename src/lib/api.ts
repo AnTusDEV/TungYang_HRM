@@ -94,6 +94,47 @@ export async function downloadExcelFile(url: string, fallbackFilename: string): 
   URL.revokeObjectURL(objectUrl);
 }
 
+export async function downloadExcelPost(
+  url: string,
+  body: unknown,
+  fallbackFilename: string,
+): Promise<void> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const token = getAuthToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let msg = 'Không thể xuất file Excel.';
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data?.error) msg = data.error;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(msg, res.status);
+  }
+
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = /filename="([^"]+)"/i.exec(disposition);
+  const filename = match?.[1] || fallbackFilename;
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export async function uploadExcelImportFile<T>(
   file: File,
   dryRun: boolean,

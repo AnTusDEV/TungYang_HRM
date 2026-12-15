@@ -291,3 +291,57 @@ export interface EmployeeImportResult {
   previewRows: EmployeeImportRowPreview[];
 }
 
+export type ReportGroupKey =
+  | 'hr'
+  | 'contract'
+  | 'dependent'
+  | 'document'
+  | 'insurance'
+  | 'movement';
+
+export type ReportColumnFormat = 'text' | 'date' | 'number';
+
+export interface ReportColumnDef {
+  key: string;
+  label: string;
+  group: string;
+  defaultSelected?: boolean;
+  sensitive?: boolean;
+  format?: ReportColumnFormat;
+}
+
+export interface ReportFilterPayload {
+  reportType: string;
+  fromDate?: string;
+  toDate?: string;
+  departmentId?: number | null;
+  workUnitId?: number | null;
+  positionId?: number | null;
+  workStatus?: string;
+  gender?: string;
+  minAge?: number | null;
+  maxAge?: number | null;
+  hireFromDate?: string;
+  hireToDate?: string;
+  contractType?: string;
+  docStatus?: string;
+  hasDependents?: '' | 'yes' | 'no';
+  taxDependentStatus?: '' | 'active' | 'pending' | 'ended' | 'none';
+}
+
+export interface ReportPreviewResponse {
+  reportType: string;
+  reportTitle: string;
+  groupKey: ReportGroupKey;
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  columns: { key: string; label: string; format?: ReportColumnFormat }[];
+  previewRows: Record<string, unknown>[];
+  summaryTitle?: string;
+  summaryColumns?: { key: string; label: string; format?: ReportColumnFormat }[];
+  summaryRows?: Record<string, unknown>[];
+  appliedFilters: string[];
+  sensitiveRestricted: boolean;
+}
+

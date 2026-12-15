@@ -8,6 +8,7 @@ import {
   Plus,
   ShieldAlert,
   Trash2,
+  UserX,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import type {
@@ -20,7 +21,6 @@ import type {
   EmployeeHistory,
   EmployeeInsurance,
   EmployeeNote,
-  EmployeeSalaryHistory,
   Position,
   WorkUnit,
 } from '../types/hrm.ts';
@@ -42,7 +42,6 @@ interface EmployeeDetailResponse {
   dependents: EmployeeDependent[];
   checklist: EmployeeDocumentChecklist[];
   histories: EmployeeHistory[];
-  salaries: EmployeeSalaryHistory[];
   notes: EmployeeNote[];
   permissions: {
     canEdit: boolean;
@@ -82,8 +81,12 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
   const [workForm, setWorkForm] = useState<Partial<EmployeeDetail>>({});
   const [saving, setSaving] = useState(false);
 
-  // Archive confirm
+  // Archive confirm & Resignation confirm
   const [archiveConfirm, setArchiveConfirm] = useState(false);
+  const [resignModalOpen, setResignModalOpen] = useState(false);
+  const [resignDate, setResignDate] = useState(new Date().toISOString().slice(0, 10));
+  const [resignReason, setResignReason] = useState('');
+  const [resigning, setResigning] = useState(false);
 
   // Contract modal form
   const [showContractForm, setShowContractForm] = useState(false);
@@ -113,13 +116,6 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
   const [depTaxStart, setDepTaxStart] = useState('');
   const [depTaxEnd, setDepTaxEnd] = useState('');
 
-  // Salary form
-  const [showSalaryForm, setShowSalaryForm] = useState(false);
-  const [salDate, setSalDate] = useState(new Date().toISOString().slice(0, 10));
-  const [salBase, setSalBase] = useState('');
-  const [salAllow, setSalAllow] = useState('0');
-  const [salReason, setSalReason] = useState('');
-
   // Note form
   const [noteTitle, setNoteTitle] = useState('');
   const [noteContent, setNoteContent] = useState('');
@@ -128,6 +124,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
   const [checklistEdits, setChecklistEdits] = useState<
     Record<number, { status: DocumentStatus; received_date: string; confirmed_by: string; notes: string }>
   >({});
+  const [savingChecklist, setSavingChecklist] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -285,6 +282,33 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
     }
   }
 
+  async function confirmResignation(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resignDate) {
+      onNotify('error', 'Vui lòng chọn ngày nghỉ việc.');
+      return;
+    }
+    setResigning(true);
+    try {
+      await apiFetch(`/api/employees/${emp.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          work_status: 'Nghỉ việc',
+          termination_date: resignDate,
+          termination_reason: resignReason.trim() || null,
+        }),
+      });
+      setResignModalOpen(false);
+      setEditingWork(false);
+      onNotify('success', `Đã xác nhận nghỉ việc cho nhân viên ${emp.employee_code}.`);
+      await loadDetail();
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Không thể xác nhận nghỉ việc.');
+    } finally {
+      setResigning(false);
+    }
+  }
+
   async function addContract(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -389,40 +413,58 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
     }
   }
 
-  async function saveChecklistItem(docId: number) {
-    const draft = checklistEdits[docId];
-    if (!draft) return;
-    try {
-      await apiFetch(`/api/employees/${emp.id}/checklist/${docId}`, {
-        method: 'PUT',
-        body: JSON.stringify(draft),
-      });
-      onNotify('success', 'Đã cập nhật trạng thái hồ sơ giấy.');
-      await loadDetail();
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Cập nhật thất bại.');
+  const hasChecklistChanges = (data?.checklist ?? []).some((item) => {
+    const draft = checklistEdits[item.id];
+    if (!draft) return false;
+    return (
+      draft.status !== item.status ||
+      (draft.received_date || '') !== (item.received_date || '') ||
+      (draft.confirmed_by || '') !== (item.confirmed_by || '') ||
+      (draft.notes || '') !== (item.notes || '')
+    );
+  });
+
+  function resetChecklistDrafts() {
+    if (!data) return;
+    const drafts: Record<
+      number,
+      { status: DocumentStatus; received_date: string; confirmed_by: string; notes: string }
+    > = {};
+    for (const item of data.checklist) {
+      drafts[item.id] = {
+        status: item.status,
+        received_date: item.received_date || '',
+        confirmed_by: item.confirmed_by || '',
+        notes: item.notes || '',
+      };
     }
+    setChecklistEdits(drafts);
   }
 
-  async function addSalaryHistory(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveAllChecklist() {
+    if (!data) return;
+    setSavingChecklist(true);
     try {
-      await apiFetch(`/api/employees/${emp.id}/salaries`, {
-        method: 'POST',
-        body: JSON.stringify({
-          effective_date: salDate,
-          base_salary: Number(salBase),
-          allowance_amount: Number(salAllow || 0),
-          reason: salReason || null,
-        }),
+      const items = data.checklist.map((item) => {
+        const draft = checklistEdits[item.id];
+        return {
+          id: item.id,
+          status: draft?.status || item.status,
+          received_date: draft?.received_date || null,
+          confirmed_by: draft?.confirmed_by || null,
+          notes: draft?.notes || null,
+        };
       });
-      setShowSalaryForm(false);
-      setSalBase('');
-      setSalReason('');
-      onNotify('success', 'Đã lưu lịch sử điều chỉnh lương.');
+      await apiFetch(`/api/employees/${emp.id}/checklist`, {
+        method: 'PUT',
+        body: JSON.stringify({ items }),
+      });
+      onNotify('success', 'Đã lưu tất cả thay đổi hồ sơ giấy.');
       await loadDetail();
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Lưu lương thất bại.');
+      onNotify('error', err instanceof Error ? err.message : 'Cập nhật hồ sơ giấy thất bại.');
+    } finally {
+      setSavingChecklist(false);
     }
   }
 
@@ -468,16 +510,32 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
             <ArrowLeft className="w-4 h-4" />
             Danh sách nhân viên
           </button>
-          {permissions.canSoftDelete && (
-            <button
-              type="button"
-              onClick={() => setArchiveConfirm(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-50"
-            >
-              <Archive className="w-3.5 h-3.5" />
-              Lưu trữ hồ sơ
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {permissions.canEdit && emp.work_status !== 'Nghỉ việc' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setResignDate(emp.termination_date || new Date().toISOString().slice(0, 10));
+                  setResignReason(emp.termination_reason || '');
+                  setResignModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+              >
+                <UserX className="w-3.5 h-3.5" />
+                Xác nhận nghỉ việc
+              </button>
+            )}
+            {permissions.canSoftDelete && (
+              <button
+                type="button"
+                onClick={() => setArchiveConfirm(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-50"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                Lưu trữ hồ sơ
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="pt-4 flex flex-wrap items-center justify-between gap-4">
@@ -778,18 +836,34 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
           {tab === 'work' && (
             <div className="space-y-8">
               <form onSubmit={saveWork} className="space-y-5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-slate-900">Thông tin công việc</h3>
-                  {permissions.canEdit && !editingWork && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingWork(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      Cập nhật công việc / Điều chuyển
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {permissions.canEdit && emp.work_status !== 'Nghỉ việc' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResignDate(emp.termination_date || new Date().toISOString().slice(0, 10));
+                          setResignReason(emp.termination_reason || '');
+                          setResignModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+                      >
+                        <UserX className="w-3.5 h-3.5" />
+                        Xác nhận nghỉ việc
+                      </button>
+                    )}
+                    {permissions.canEdit && !editingWork && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingWork(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Cập nhật công việc / Điều chuyển
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-sm">
@@ -928,16 +1002,29 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                     editing={editingWork}
                     onChange={(v) => setWorkForm({ ...workForm, probation_end_date: v })}
                   />
-                  <Field
-                    label="Ngày nghỉ việc"
-                    type="date"
-                    mono
-                    value={
-                      editingWork ? workForm.termination_date || '' : emp.termination_date || '—'
-                    }
-                    editing={editingWork}
-                    onChange={(v) => setWorkForm({ ...workForm, termination_date: v })}
-                  />
+                  <div>
+                    <Field
+                      label="Ngày nghỉ việc"
+                      type="date"
+                      mono
+                      value={
+                        editingWork ? workForm.termination_date || '' : emp.termination_date || '—'
+                      }
+                      editing={editingWork}
+                      onChange={(v) =>
+                        setWorkForm((prev) => ({
+                          ...prev,
+                          termination_date: v,
+                          work_status: v ? 'Nghỉ việc' : prev.work_status,
+                        }))
+                      }
+                    />
+                    {editingWork && (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Nhập ngày nghỉ việc sẽ tự động chuyển trạng thái sang &quot;Nghỉ việc&quot;.
+                      </p>
+                    )}
+                  </div>
                   <div className="sm:col-span-2">
                     <Field
                       label="Lý do nghỉ việc"
@@ -1010,106 +1097,6 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                     </tbody>
                   </table>
                 </div>
-              </div>
-
-              {/* Lịch sử lương (Sensitive RBAC) */}
-              <div className="pt-6 border-t border-slate-200">
-                <div className="flex items-center justify-between mb-3">
-                  <h4 className="text-sm font-semibold text-slate-900">Lịch sử mức lương</h4>
-                  {permissions.canEdit && permissions.canViewSensitive && (
-                    <button
-                      type="button"
-                      onClick={() => setShowSalaryForm((v) => !v)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Ghi nhận điều chỉnh lương
-                    </button>
-                  )}
-                </div>
-
-                {!permissions.canViewSensitive ? (
-                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 text-slate-500" />
-                    Thông tin mức lương được bảo vệ và chỉ hiển thị với tài khoản được phân quyền.
-                  </div>
-                ) : (
-                  <>
-                    {showSalaryForm && (
-                      <form
-                        onSubmit={addSalaryHistory}
-                        className="mb-4 p-4 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3"
-                      >
-                        <input
-                          type="date"
-                          required
-                          value={salDate}
-                          onChange={(e) => setSalDate(e.target.value)}
-                          className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                        />
-                        <input
-                          type="number"
-                          required
-                          value={salBase}
-                          onChange={(e) => setSalBase(e.target.value)}
-                          placeholder="Lương cơ bản (VND)"
-                          className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                        />
-                        <input
-                          type="number"
-                          value={salAllow}
-                          onChange={(e) => setSalAllow(e.target.value)}
-                          placeholder="Phụ cấp (VND)"
-                          className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                        />
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={salReason}
-                            onChange={(e) => setSalReason(e.target.value)}
-                            placeholder="Lý do điều chỉnh"
-                            className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-                          />
-                          <button
-                            type="submit"
-                            className="px-3 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg"
-                          >
-                            Lưu
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                          <tr>
-                            <th className="py-2.5 px-3">Ngày hiệu lực</th>
-                            <th className="py-2.5 px-3 text-right">Lương cơ bản</th>
-                            <th className="py-2.5 px-3 text-right">Phụ cấp</th>
-                            <th className="py-2.5 px-3">Lý do</th>
-                            <th className="py-2.5 px-3">Người ghi nhận</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {data.salaries.map((s) => (
-                            <tr key={s.id}>
-                              <td className="py-2.5 px-3 font-mono">{s.effective_date}</td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
-                                {Number(s.base_salary).toLocaleString('vi-VN')} đ
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
-                                {Number(s.allowance_amount).toLocaleString('vi-VN')} đ
-                              </td>
-                              <td className="py-2.5 px-3 text-slate-600">{s.reason || '—'}</td>
-                              <td className="py-2.5 px-3 text-slate-500">{s.created_by || '—'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
               </div>
 
               {/* Ghi chú HCNS */}
@@ -1590,13 +1577,39 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
           {/* TAB 6: THEO DÕI HỒ SƠ GIẤY (TRẠNG THÁI ONLY - KHÔNG UPLOAD FILE) */}
           {tab === 'checklist' && (
             <div className="space-y-4">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">
-                  Theo dõi hồ sơ giấy đã nộp
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Chỉ quản lý trạng thái tiếp nhận hồ sơ bản cứng tại phòng HCNS, không lưu trữ tệp đính kèm hay hình ảnh.
-                </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900">
+                    Theo dõi hồ sơ giấy đã nộp
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Chỉ quản lý trạng thái tiếp nhận hồ sơ bản cứng tại phòng HCNS, không lưu trữ tệp đính kèm hay hình ảnh.
+                  </p>
+                </div>
+
+                {permissions.canEdit && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {hasChecklistChanges && (
+                      <button
+                        type="button"
+                        disabled={savingChecklist}
+                        onClick={resetChecklistDrafts}
+                        className="px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                      >
+                        Hoàn tác
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={savingChecklist || !hasChecklistChanges}
+                      onClick={saveAllChecklist}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      {savingChecklist ? 'Đang lưu...' : 'Lưu tất cả thay đổi'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="overflow-x-auto border border-slate-200 rounded-lg">
@@ -1608,7 +1621,6 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                       <th className="py-3 px-4">Ngày nhận</th>
                       <th className="py-3 px-4">Người xác nhận</th>
                       <th className="py-3 px-4">Ghi chú</th>
-                      {permissions.canEdit && <th className="py-3 px-4 text-right">Lưu</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1634,8 +1646,8 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                               <select
                                 value={draft.status}
                                 onChange={(e) =>
-                                  setChecklistEdits({
-                                    ...checklistEdits,
+                                  setChecklistEdits((prev) => ({
+                                    ...prev,
                                     [item.id]: {
                                       ...draft,
                                       status: e.target.value as DocumentStatus,
@@ -1644,7 +1656,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                           ? new Date().toISOString().slice(0, 10)
                                           : draft.received_date,
                                     },
-                                  })
+                                  }))
                                 }
                                 className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                               >
@@ -1663,10 +1675,10 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                 type="date"
                                 value={draft.received_date}
                                 onChange={(e) =>
-                                  setChecklistEdits({
-                                    ...checklistEdits,
+                                  setChecklistEdits((prev) => ({
+                                    ...prev,
                                     [item.id]: { ...draft, received_date: e.target.value },
-                                  })
+                                  }))
                                 }
                                 className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg"
                               />
@@ -1680,10 +1692,10 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                 type="text"
                                 value={draft.confirmed_by}
                                 onChange={(e) =>
-                                  setChecklistEdits({
-                                    ...checklistEdits,
+                                  setChecklistEdits((prev) => ({
+                                    ...prev,
                                     [item.id]: { ...draft, confirmed_by: e.target.value },
-                                  })
+                                  }))
                                 }
                                 placeholder="Cán bộ HCNS"
                                 className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-36"
@@ -1698,10 +1710,10 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                 type="text"
                                 value={draft.notes}
                                 onChange={(e) =>
-                                  setChecklistEdits({
-                                    ...checklistEdits,
+                                  setChecklistEdits((prev) => ({
+                                    ...prev,
                                     [item.id]: { ...draft, notes: e.target.value },
-                                  })
+                                  }))
                                 }
                                 placeholder="Ghi chú..."
                                 className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-full min-w-[140px]"
@@ -1710,18 +1722,6 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                               <span className="text-xs text-slate-600">{item.notes || '—'}</span>
                             )}
                           </td>
-                          {permissions.canEdit && (
-                            <td className="py-2.5 px-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => saveChecklistItem(item.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                Lưu
-                              </button>
-                            </td>
-                          )}
                         </tr>
                       );
                     })}
@@ -1742,6 +1742,76 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
         onConfirm={handleArchive}
         onCancel={() => setArchiveConfirm(false)}
       />
+
+      {resignModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl">
+            <div className="flex items-start gap-3 mb-4">
+              <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                <UserX className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Xác nhận nghỉ việc</h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Nhân viên <strong className="text-slate-900">{emp.employee_code}</strong> —{' '}
+                  {emp.full_name}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={confirmResignation} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Ngày nghỉ việc *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={resignDate}
+                  onChange={(e) => setResignDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Lý do nghỉ việc
+                </label>
+                <textarea
+                  rows={3}
+                  value={resignReason}
+                  onChange={(e) => setResignReason(e.target.value)}
+                  placeholder="Ví dụ: Xin nghỉ theo nguyện vọng, chuyển công tác..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                Khi xác nhận, trạng thái làm việc của nhân viên sẽ tự động chuyển sang{' '}
+                <strong>Nghỉ việc</strong> và được ghi nhận vào lịch sử công tác.
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={resigning}
+                  onClick={() => setResignModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={resigning}
+                  className="px-4 py-2 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-lg"
+                >
+                  {resigning ? 'Đang cập nhật...' : 'Xác nhận nghỉ việc'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
