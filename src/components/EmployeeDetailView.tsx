@@ -26,6 +26,37 @@ import type {
 } from '../types/hrm.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { NeutralAvatar, StatusLabel } from './StatusLabel.tsx';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 
 export type DetailTabKey =
   | 'personal'
@@ -60,16 +91,32 @@ interface EmployeeDetailViewProps {
   onNotify: (type: 'success' | 'error', msg: string) => void;
 }
 
+const DETAIL_TAB_ORDER: DetailTabKey[] = [
+  'personal',
+  'work',
+  'contract',
+  'insurance',
+  'dependents',
+  'checklist',
+];
+
 export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
   employeeId,
   initialTab = 'personal',
-  departments,
   workUnits,
   positions,
   onBack,
   onNotify,
 }) => {
   const [tab, setTab] = useState<DetailTabKey>(initialTab);
+  const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
+
+  function handleTabChange(nextTab: DetailTabKey) {
+    const prevIdx = DETAIL_TAB_ORDER.indexOf(tab);
+    const nextIdx = DETAIL_TAB_ORDER.indexOf(nextTab);
+    setSlideDir(nextIdx >= prevIdx ? 'next' : 'prev');
+    setTab(nextTab);
+  }
   const [data, setData] = useState<EmployeeDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,14 +154,19 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
 
   // Dependent form
   const [showDepForm, setShowDepForm] = useState(false);
+  const [editingDepId, setEditingDepId] = useState<number | null>(null);
   const [depName, setDepName] = useState('');
-  const [depRel, setDepRel] = useState('Con ruột');
+  const [depRel, setDepRel] = useState('Con dưới 18 tuổi');
   const [depDob, setDepDob] = useState('');
+  const [depIdCard, setDepIdCard] = useState('');
+  const [depTaxCode, setDepTaxCode] = useState('');
   const [depPhone, setDepPhone] = useState('');
   const [depAddr, setDepAddr] = useState('');
   const [depTax, setDepTax] = useState(true);
   const [depTaxStart, setDepTaxStart] = useState('');
   const [depTaxEnd, setDepTaxEnd] = useState('');
+  const [depDocStatus, setDepDocStatus] = useState('Đủ hồ sơ');
+  const [depNotes, setDepNotes] = useState('');
 
   // Note form
   const [noteTitle, setNoteTitle] = useState('');
@@ -164,33 +216,33 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [employeeId]);
 
-  const workUnitsForSelectedDept = useMemo(() => {
-    const dId = workForm.department_id || data?.employee.department_id;
-    return workUnits.filter((w) => w.department_id === dId && w.is_active);
-  }, [workUnits, workForm.department_id, data?.employee.department_id]);
+  const activeWorkUnits = useMemo(
+    () => workUnits.filter((w) => w.is_active || w.id === workForm.work_unit_id),
+    [workUnits, workForm.work_unit_id],
+  );
 
   if (loading) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 animate-pulse space-y-4">
-        <div className="h-12 bg-slate-100 rounded w-1/3" />
-        <div className="h-64 bg-slate-100 rounded" />
-      </div>
+      <Card>
+        <CardContent className="p-8 space-y-4">
+          <Skeleton className="h-12 w-1/3" />
+          <Skeleton className="h-64 w-full" />
+        </CardContent>
+      </Card>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="bg-white border border-rose-200 rounded-xl p-6 text-center space-y-3">
-        <p className="text-sm text-rose-700">{error || 'Không tìm thấy nhân viên.'}</p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Quay lại danh sách
-        </button>
-      </div>
+      <Card className="border-rose-200">
+        <CardContent className="p-6 text-center space-y-3">
+          <p className="text-sm text-[#991B1B]">{error || 'Không tìm thấy nhân viên.'}</p>
+          <Button type="button" onClick={onBack}>
+            <ArrowLeft className="w-4 h-4" />
+            Quay lại danh sách
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -376,37 +428,144 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
     }
   }
 
-  async function addDependent(e: React.FormEvent) {
+  function addYearsIso(iso: string, years: number): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!m) return '';
+    const targetYear = Number(m[1]) + years;
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const maxDay = new Date(Date.UTC(targetYear, month, 0)).getUTCDate();
+    const safeDay = String(Math.min(day, maxDay)).padStart(2, '0');
+    return `${targetYear}-${m[2]}-${safeDay}`;
+  }
+
+  function applyDependentAutoRule(
+    nextRel: string,
+    nextDob: string,
+    nextStart: string,
+    source: 'rel' | 'dob' | 'start',
+  ) {
+    const relLower = nextRel.toLowerCase();
+    const isUnder18 = relLower.includes('dưới 18');
+    const isCollege =
+      relLower.includes('đh') || relLower.includes('cđ') || relLower.includes('đại học');
+
+    if (isUnder18) {
+      if (nextDob) {
+        if (source === 'dob' || source === 'rel') {
+          setDepTaxStart(nextDob);
+        }
+        setDepTaxEnd(addYearsIso(nextDob, 18));
+      } else if (source === 'rel') {
+        setDepTaxEnd('');
+      }
+      setDepNotes((prev) =>
+        !prev || prev === 'Tự cộng 4 năm ĐH' || prev === 'Tự tính 18 tuổi'
+          ? 'Tự tính 18 tuổi'
+          : prev,
+      );
+      return;
+    }
+
+    if (isCollege) {
+      let effectiveStart = nextStart;
+      if (nextDob && (source === 'dob' || source === 'rel')) {
+        effectiveStart = addYearsIso(nextDob, 18);
+        setDepTaxStart(effectiveStart);
+      }
+      if (effectiveStart) {
+        setDepTaxEnd(addYearsIso(effectiveStart, 4));
+      } else if (source === 'start' || source === 'rel') {
+        setDepTaxEnd('');
+      }
+      setDepNotes((prev) =>
+        !prev || prev === 'Tự tính 18 tuổi' || prev === 'Tự cộng 4 năm ĐH'
+          ? 'Tự cộng 4 năm ĐH'
+          : prev,
+      );
+      return;
+    }
+
+    setDepNotes((prev) =>
+      prev === 'Tự tính 18 tuổi' || prev === 'Tự cộng 4 năm ĐH' ? '' : prev,
+    );
+  }
+
+  function resetDepForm() {
+    setEditingDepId(null);
+    setDepName('');
+    setDepRel('Con dưới 18 tuổi');
+    setDepDob('');
+    setDepIdCard('');
+    setDepTaxCode('');
+    setDepPhone('');
+    setDepAddr('');
+    setDepTax(true);
+    setDepTaxStart('');
+    setDepTaxEnd('');
+    setDepDocStatus('Đủ hồ sơ');
+    setDepNotes('');
+  }
+
+  function startEditDependent(d: EmployeeDependent) {
+    setEditingDepId(d.id);
+    setDepName(d.full_name || '');
+    setDepRel(d.relationship || 'Con dưới 18 tuổi');
+    setDepDob(d.date_of_birth || '');
+    setDepIdCard(d.id_card_number || '');
+    setDepTaxCode(d.tax_code || '');
+    setDepPhone(d.phone || '');
+    setDepAddr(d.address || '');
+    setDepTax(Boolean(d.is_tax_dependent));
+    setDepTaxStart(d.tax_deduction_start || '');
+    setDepTaxEnd(d.tax_deduction_end || '');
+    setDepDocStatus(d.document_status || 'Đủ hồ sơ');
+    setDepNotes(d.notes || '');
+    setShowDepForm(true);
+  }
+
+  async function saveDependent(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await apiFetch(`/api/employees/${emp.id}/dependents`, {
-        method: 'POST',
-        body: JSON.stringify({
-          full_name: depName,
-          relationship: depRel,
-          date_of_birth: depDob || null,
-          phone: depPhone || null,
-          address: depAddr || null,
-          is_tax_dependent: depTax,
-          tax_deduction_start: depTaxStart || null,
-          tax_deduction_end: depTaxEnd || null,
-        }),
-      });
+      const payload = {
+        full_name: depName,
+        relationship: depRel,
+        date_of_birth: depDob || null,
+        id_card_number: depIdCard || null,
+        tax_code: depTaxCode || null,
+        phone: depPhone || null,
+        address: depAddr || null,
+        is_tax_dependent: depTax,
+        tax_deduction_start: depTaxStart || null,
+        tax_deduction_end: depTaxEnd || null,
+        document_status: depDocStatus || 'Đủ hồ sơ',
+        notes: depNotes || null,
+      };
+      if (editingDepId) {
+        await apiFetch(`/api/dependents/${editingDepId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        onNotify('success', 'Đã cập nhật người phụ thuộc giảm trừ gia cảnh.');
+      } else {
+        await apiFetch(`/api/employees/${emp.id}/dependents`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        onNotify('success', 'Đã thêm người phụ thuộc giảm trừ gia cảnh.');
+      }
       setShowDepForm(false);
-      setDepName('');
-      setDepPhone('');
-      setDepAddr('');
-      onNotify('success', 'Đã thêm thông tin người thân / người phụ thuộc.');
+      resetDepForm();
       await loadDetail();
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Thêm người thân thất bại.');
+      onNotify('error', err instanceof Error ? err.message : 'Lưu người phụ thuộc thất bại.');
     }
   }
 
   async function removeDependent(id: number) {
     try {
       await apiFetch(`/api/dependents/${id}`, { method: 'DELETE' });
-      onNotify('success', 'Đã xóa thông tin người thân.');
+      onNotify('success', 'Đã xóa người phụ thuộc.');
       await loadDetail();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Xóa thất bại.');
@@ -489,7 +648,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
     { key: 'work', label: 'Thông tin công việc' },
     { key: 'contract', label: 'Hợp đồng' },
     { key: 'insurance', label: 'Bảo hiểm' },
-    { key: 'dependents', label: 'Người thân & Phụ thuộc' },
+    { key: 'dependents', label: 'Người phụ thuộc' },
     { key: 'checklist', label: 'Theo dõi hồ sơ giấy' },
   ];
 
@@ -497,371 +656,406 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
     (c) => c.status === 'Chưa nhận' || c.status === 'Cần bổ sung',
   ).length;
 
+  const selectedWorkUnitLabel =
+    activeWorkUnits.find((w) => w.id === workForm.work_unit_id)?.name || 'Chọn bộ phận';
+  const selectedPositionLabel =
+    positions.find((p) => p.id === workForm.position_id)?.name || 'Chọn chức vụ';
+
+  const baseRelOptions = ['Con dưới 18 tuổi', 'Con đang học ĐH/CĐ', 'Vợ/Chồng', 'Cha/Mẹ', 'Khác'];
+
   return (
     <div className="space-y-6">
       {/* Top Back & Profile Header */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Danh sách nhân viên
-          </button>
-          <div className="flex items-center gap-2">
-            {permissions.canEdit && emp.work_status !== 'Nghỉ việc' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setResignDate(emp.termination_date || new Date().toISOString().slice(0, 10));
-                  setResignReason(emp.termination_reason || '');
-                  setResignModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
-              >
-                <UserX className="w-3.5 h-3.5" />
-                Xác nhận nghỉ việc
-              </button>
-            )}
-            {permissions.canSoftDelete && (
-              <button
-                type="button"
-                onClick={() => setArchiveConfirm(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-50"
-              >
-                <Archive className="w-3.5 h-3.5" />
-                Lưu trữ hồ sơ
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="pt-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <NeutralAvatar name={emp.full_name} size="lg" />
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-mono text-sm font-semibold text-blue-700">
-                  {emp.employee_code}
-                </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <h2 className="text-xl font-bold text-slate-900">{emp.full_name}</h2>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <StatusLabel status={emp.work_status} />
-              </div>
-              <p className="text-sm text-slate-600 mt-1">
-                {emp.department_name} · {emp.work_unit_name} · {emp.position_name}
-                {emp.job_position ? ` (${emp.job_position})` : ''}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-6 text-xs text-slate-600">
-            <div>
-              <div className="text-slate-400">Ngày vào làm</div>
-              <div className="font-mono font-semibold text-slate-900 mt-0.5">{emp.hire_date}</div>
-            </div>
-            <div>
-              <div className="text-slate-400">Thâm niên (tự tính)</div>
-              <div className="font-semibold text-blue-700 mt-0.5">{emp.tenure_label || '—'}</div>
-            </div>
-            <div>
-              <div className="text-slate-400">Điện thoại</div>
-              <div className="font-mono font-semibold text-slate-900 mt-0.5">{emp.phone}</div>
-            </div>
-            <div>
-              <div className="text-slate-400">Hồ sơ giấy thiếu</div>
-              <div
-                className={`font-mono font-semibold mt-0.5 ${
-                  missingCount > 0 ? 'text-amber-700' : 'text-emerald-700'
-                }`}
-              >
-                {missingCount} / {data.checklist.length}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {expiringContract && (
-          <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-900">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-              <span>
-                Cảnh báo: Hợp đồng <strong>{expiringContract.contract_number}</strong> (
-                {expiringContract.contract_type}) sẽ hết hạn vào ngày{' '}
-                <strong className="font-mono">{expiringContract.end_date}</strong> (còn{' '}
-                {expiringContract.days_remaining} ngày).
-              </span>
-            </div>
-            <button
+      <Card>
+        <CardContent className="p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-100">
+            <Button
               type="button"
-              onClick={() => setTab('contract')}
-              className="font-semibold text-amber-800 hover:underline whitespace-nowrap"
+              variant="ghost"
+              size="sm"
+              onClick={onBack}
+              className="text-stone-600 hover:text-[#991B1B] -ml-2"
             >
-              Xem hợp đồng
-            </button>
+              <ArrowLeft className="w-4 h-4" />
+              Danh sách nhân viên
+            </Button>
+            <div className="flex items-center gap-2">
+              {permissions.canEdit && emp.work_status !== 'Nghỉ việc' && (
+                <Button
+                  type="button"
+                  variant="gold"
+                  size="sm"
+                  onClick={() => {
+                    setResignDate(emp.termination_date || new Date().toISOString().slice(0, 10));
+                    setResignReason(emp.termination_reason || '');
+                    setResignModalOpen(true);
+                  }}
+                >
+                  <UserX className="w-3.5 h-3.5" />
+                  Xác nhận nghỉ việc
+                </Button>
+              )}
+              {permissions.canSoftDelete && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setArchiveConfirm(true)}
+                  className="text-[#991B1B] border-[#991B1B]/30 hover:bg-red-50"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  Lưu trữ hồ sơ
+                </Button>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+
+          <div className="pt-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <NeutralAvatar name={emp.full_name} size="lg" />
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-mono text-sm font-semibold text-[#991B1B]">
+                    {emp.employee_code}
+                  </span>
+                  <span aria-hidden="true" className="text-stone-300">
+                    ·
+                  </span>
+                  <h2 className="text-xl font-bold text-stone-900">{emp.full_name}</h2>
+                  <span aria-hidden="true" className="text-stone-300">
+                    ·
+                  </span>
+                  <StatusLabel status={emp.work_status} />
+                </div>
+                <p className="text-sm text-stone-600 mt-1">
+                  {emp.work_unit_name} · {emp.position_name}
+                  {emp.job_position ? ` (${emp.job_position})` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-6 text-xs text-stone-600">
+              <div>
+                <div className="text-stone-400">Ngày vào làm</div>
+                <div className="font-mono font-semibold text-stone-900 mt-0.5">{emp.hire_date}</div>
+              </div>
+              <div>
+                <div className="text-stone-400">Thâm niên (tự tính)</div>
+                <div className="font-semibold text-[#991B1B] mt-0.5">
+                  {emp.tenure_label || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-stone-400">Điện thoại</div>
+                <div className="font-mono font-semibold text-stone-900 mt-0.5">{emp.phone}</div>
+              </div>
+              <div>
+                <div className="text-stone-400">Hồ sơ giấy thiếu</div>
+                <div
+                  className={`font-mono font-semibold mt-0.5 ${
+                    missingCount > 0 ? 'text-[#B45309]' : 'text-emerald-700'
+                  }`}
+                >
+                  {missingCount} / {data.checklist.length}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {expiringContract && (
+            <div className="mt-4 p-3 rounded-lg bg-[#FEF3C7] border border-[#F4B400]/60 flex items-center justify-between gap-3 text-xs text-[#78350F]">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0" />
+                <span>
+                  Cảnh báo: Hợp đồng <strong>{expiringContract.contract_number}</strong> (
+                  {expiringContract.contract_type}) sẽ hết hạn vào ngày{' '}
+                  <strong className="font-mono">{expiringContract.end_date}</strong> (còn{' '}
+                  {expiringContract.days_remaining} ngày).
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                onClick={() => handleTabChange('contract')}
+                className="font-semibold text-[#991B1B] whitespace-nowrap"
+              >
+                Xem hợp đồng
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* 6 Tabs Navigation */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="border-b border-slate-200 px-4 flex items-center gap-1 overflow-x-auto">
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setTab(t.key)}
-              className={`px-4 py-3.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                tab === t.key
-                  ? 'border-blue-700 text-blue-700'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
+      <Card className="overflow-hidden py-0 gap-0">
+        <Tabs
+          value={tab}
+          onValueChange={(v) => handleTabChange(v as DetailTabKey)}
+          className="gap-0"
+        >
+          <div className="border-b border-stone-200 px-5 pt-2 pb-1 bg-stone-50/50">
+            <TabsList
+              variant="line"
+              className="h-auto min-h-12 w-full flex-wrap justify-start gap-2 bg-transparent p-0"
             >
-              {t.label}
-            </button>
-          ))}
-        </div>
+              {tabs.map((t) => (
+                <TabsTrigger
+                  key={t.key}
+                  value={t.key}
+                  className="flex-none h-11 px-4 py-3 text-sm font-medium rounded-none whitespace-nowrap data-active:text-[#991B1B] after:bg-[#991B1B] after:bottom-0"
+                >
+                  {t.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
 
-        <div className="p-6">
-          {/* TAB 1: THÔNG TIN CÁ NHÂN */}
-          {tab === 'personal' && (
-            <form onSubmit={savePersonal} className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900">Thông tin cá nhân</h3>
-                  {emp.sensitive_redacted && (
-                    <p className="text-xs text-amber-700 mt-0.5">
-                      Dữ liệu CCCD và địa chỉ chi tiết được ẩn theo phân quyền hiện tại.
-                    </p>
+          <CardContent className="p-6 overflow-x-hidden">
+            {/* TAB 1: THÔNG TIN CÁ NHÂN */}
+            <TabsContent
+              value="personal"
+              className={`mt-0 ${slideDir === 'next' ? 'animate-slide-next' : 'animate-slide-prev'}`}
+            >
+              <form onSubmit={savePersonal} className="space-y-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-semibold text-stone-900">Thông tin cá nhân</h3>
+                    {emp.sensitive_redacted && (
+                      <p className="text-xs text-[#B45309] mt-0.5">
+                        Dữ liệu CCCD và địa chỉ chi tiết được ẩn theo phân quyền hiện tại.
+                      </p>
+                    )}
+                  </div>
+                  {permissions.canEdit && !editingPersonal && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditingPersonal(true)}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Chỉnh sửa
+                    </Button>
                   )}
                 </div>
-                {permissions.canEdit && !editingPersonal && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingPersonal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    Chỉnh sửa
-                  </button>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-sm">
+                  <Field label="Mã nhân viên" value={emp.employee_code} mono />
+                  <Field
+                    label="Họ và tên"
+                    value={editingPersonal ? personalForm.full_name || '' : emp.full_name}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, full_name: v })}
+                  />
+                  <SelectField
+                    label="Giới tính"
+                    value={editingPersonal ? personalForm.gender || 'Nam' : emp.gender}
+                    options={['Nam', 'Nữ', 'Khác']}
+                    editing={editingPersonal}
+                    onChange={(v) =>
+                      setPersonalForm({ ...personalForm, gender: v as 'Nam' | 'Nữ' | 'Khác' })
+                    }
+                  />
+                  <Field
+                    label="Ngày sinh"
+                    type="date"
+                    mono
+                    value={editingPersonal ? personalForm.date_of_birth || '' : emp.date_of_birth}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, date_of_birth: v })}
+                  />
+                  <Field
+                    label="Nơi sinh"
+                    value={
+                      editingPersonal ? personalForm.place_of_birth || '' : emp.place_of_birth || '—'
+                    }
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, place_of_birth: v })}
+                  />
+                  <Field
+                    label="Quốc tịch"
+                    value={editingPersonal ? personalForm.nationality || '' : emp.nationality}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, nationality: v })}
+                  />
+                  <Field
+                    label="Dân tộc"
+                    value={editingPersonal ? personalForm.ethnicity || '' : emp.ethnicity || '—'}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, ethnicity: v })}
+                  />
+                  <Field
+                    label="Quê quán"
+                    value={editingPersonal ? personalForm.hometown || '' : emp.hometown || '—'}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, hometown: v })}
+                  />
+                  <Field
+                    label="Trình độ văn hóa"
+                    value={
+                      editingPersonal
+                        ? personalForm.education_level || ''
+                        : emp.education_level || '—'
+                    }
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, education_level: v })}
+                  />
+                  <Field
+                    label="Trình độ chuyên môn"
+                    value={
+                      editingPersonal
+                        ? personalForm.professional_level || ''
+                        : emp.professional_level || '—'
+                    }
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, professional_level: v })}
+                  />
+                  <Field
+                    label="Chuyên ngành"
+                    value={editingPersonal ? personalForm.major || '' : emp.major || '—'}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, major: v })}
+                  />
+                  <Field
+                    label="Tên trường"
+                    value={editingPersonal ? personalForm.school_name || '' : emp.school_name || '—'}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, school_name: v })}
+                  />
+                  <Field
+                    label="Số CCCD"
+                    mono
+                    value={editingPersonal ? personalForm.id_card_number || '' : emp.id_card_number}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, id_card_number: v })}
+                  />
+                  <Field
+                    label="Ngày cấp CCCD"
+                    type="date"
+                    mono
+                    value={
+                      editingPersonal
+                        ? personalForm.id_card_issue_date || ''
+                        : emp.id_card_issue_date || '—'
+                    }
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, id_card_issue_date: v })}
+                  />
+                  <Field
+                    label="Nơi cấp CCCD"
+                    value={
+                      editingPersonal
+                        ? personalForm.id_card_issue_place || ''
+                        : emp.id_card_issue_place || '—'
+                    }
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, id_card_issue_place: v })}
+                  />
+                  <Field
+                    label="Số điện thoại"
+                    mono
+                    value={editingPersonal ? personalForm.phone || '' : emp.phone}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, phone: v })}
+                  />
+                  <Field
+                    label="Email"
+                    value={editingPersonal ? personalForm.email || '' : emp.email || '—'}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, email: v })}
+                  />
+                  <SelectField
+                    label="Tình trạng hôn nhân"
+                    value={
+                      editingPersonal
+                        ? personalForm.marital_status || 'Độc thân'
+                        : emp.marital_status || '—'
+                    }
+                    options={['Độc thân', 'Đã kết hôn', 'Ly hôn']}
+                    editing={editingPersonal}
+                    onChange={(v) => setPersonalForm({ ...personalForm, marital_status: v })}
+                  />
+                  <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <Field
+                      label="Địa chỉ thường trú"
+                      value={
+                        editingPersonal
+                          ? personalForm.permanent_address || ''
+                          : emp.permanent_address || '—'
+                      }
+                      editing={editingPersonal}
+                      onChange={(v) => setPersonalForm({ ...personalForm, permanent_address: v })}
+                    />
+                    <Field
+                      label="Địa chỉ hiện tại"
+                      value={
+                        editingPersonal
+                          ? personalForm.current_address || ''
+                          : emp.current_address || '—'
+                      }
+                      editing={editingPersonal}
+                      onChange={(v) => setPersonalForm({ ...personalForm, current_address: v })}
+                    />
+                  </div>
+                </div>
+
+                {editingPersonal && (
+                  <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-200">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingPersonal(false);
+                        setPersonalForm(emp);
+                      }}
+                    >
+                      Hủy
+                    </Button>
+                    <Button type="submit" disabled={saving}>
+                      {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+                    </Button>
+                  </div>
                 )}
-              </div>
+              </form>
+            </TabsContent>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-sm">
-                <Field label="Mã nhân viên" value={emp.employee_code} mono />
-                <Field
-                  label="Họ và tên"
-                  value={editingPersonal ? personalForm.full_name || '' : emp.full_name}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, full_name: v })}
-                />
-                <SelectField
-                  label="Giới tính"
-                  value={editingPersonal ? personalForm.gender || 'Nam' : emp.gender}
-                  options={['Nam', 'Nữ', 'Khác']}
-                  editing={editingPersonal}
-                  onChange={(v) =>
-                    setPersonalForm({ ...personalForm, gender: v as 'Nam' | 'Nữ' | 'Khác' })
-                  }
-                />
-                <Field
-                  label="Ngày sinh"
-                  type="date"
-                  mono
-                  value={editingPersonal ? personalForm.date_of_birth || '' : emp.date_of_birth}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, date_of_birth: v })}
-                />
-                <Field
-                  label="Nơi sinh"
-                  value={
-                    editingPersonal ? personalForm.place_of_birth || '' : emp.place_of_birth || '—'
-                  }
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, place_of_birth: v })}
-                />
-                <Field
-                  label="Quốc tịch"
-                  value={editingPersonal ? personalForm.nationality || '' : emp.nationality}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, nationality: v })}
-                />
-                <Field
-                  label="Dân tộc"
-                  value={editingPersonal ? personalForm.ethnicity || '' : emp.ethnicity || '—'}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, ethnicity: v })}
-                />
-                <Field
-                  label="Quê quán"
-                  value={editingPersonal ? personalForm.hometown || '' : emp.hometown || '—'}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, hometown: v })}
-                />
-                <Field
-                  label="Trình độ văn hóa"
-                  value={
-                    editingPersonal ? personalForm.education_level || '' : emp.education_level || '—'
-                  }
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, education_level: v })}
-                />
-                <Field
-                  label="Trình độ chuyên môn"
-                  value={
-                    editingPersonal
-                      ? personalForm.professional_level || ''
-                      : emp.professional_level || '—'
-                  }
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, professional_level: v })}
-                />
-                <Field
-                  label="Chuyên ngành"
-                  value={editingPersonal ? personalForm.major || '' : emp.major || '—'}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, major: v })}
-                />
-                <Field
-                  label="Tên trường"
-                  value={editingPersonal ? personalForm.school_name || '' : emp.school_name || '—'}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, school_name: v })}
-                />
-                <Field
-                  label="Số CCCD"
-                  mono
-                  value={editingPersonal ? personalForm.id_card_number || '' : emp.id_card_number}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, id_card_number: v })}
-                />
-                <Field
-                  label="Ngày cấp CCCD"
-                  type="date"
-                  mono
-                  value={
-                    editingPersonal
-                      ? personalForm.id_card_issue_date || ''
-                      : emp.id_card_issue_date || '—'
-                  }
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, id_card_issue_date: v })}
-                />
-                <Field
-                  label="Nơi cấp CCCD"
-                  value={
-                    editingPersonal
-                      ? personalForm.id_card_issue_place || ''
-                      : emp.id_card_issue_place || '—'
-                  }
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, id_card_issue_place: v })}
-                />
-                <Field
-                  label="Số điện thoại"
-                  mono
-                  value={editingPersonal ? personalForm.phone || '' : emp.phone}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, phone: v })}
-                />
-                <Field
-                  label="Email"
-                  value={editingPersonal ? personalForm.email || '' : emp.email || '—'}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, email: v })}
-                />
-                <SelectField
-                  label="Tình trạng hôn nhân"
-                  value={
-                    editingPersonal
-                      ? personalForm.marital_status || 'Độc thân'
-                      : emp.marital_status || '—'
-                  }
-                  options={['Độc thân', 'Đã kết hôn', 'Ly hôn']}
-                  editing={editingPersonal}
-                  onChange={(v) => setPersonalForm({ ...personalForm, marital_status: v })}
-                />
-                <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-5">
-                  <Field
-                    label="Địa chỉ thường trú"
-                    value={
-                      editingPersonal
-                        ? personalForm.permanent_address || ''
-                        : emp.permanent_address || '—'
-                    }
-                    editing={editingPersonal}
-                    onChange={(v) => setPersonalForm({ ...personalForm, permanent_address: v })}
-                  />
-                  <Field
-                    label="Địa chỉ hiện tại"
-                    value={
-                      editingPersonal
-                        ? personalForm.current_address || ''
-                        : emp.current_address || '—'
-                    }
-                    editing={editingPersonal}
-                    onChange={(v) => setPersonalForm({ ...personalForm, current_address: v })}
-                  />
-                </div>
-              </div>
-
-              {editingPersonal && (
-                <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingPersonal(false);
-                      setPersonalForm(emp);
-                    }}
-                    className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-                  >
-                    {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
-                  </button>
-                </div>
-              )}
-            </form>
-          )}
-
-          {/* TAB 2: THÔNG TIN CÔNG VIỆC + LỊCH SỬ CÔNG TÁC + LƯƠNG + GHI CHÚ */}
-          {tab === 'work' && (
-            <div className="space-y-8">
+            {/* TAB 2: THÔNG TIN CÔNG VIỆC + LỊCH SỬ CÔNG TÁC + GHI CHÚ */}
+            <TabsContent
+              value="work"
+              className={`mt-0 space-y-8 ${slideDir === 'next' ? 'animate-slide-next' : 'animate-slide-prev'}`}
+            >
               <form onSubmit={saveWork} className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-base font-semibold text-slate-900">Thông tin công việc</h3>
+                  <h3 className="text-base font-semibold text-stone-900">Thông tin công việc</h3>
                   <div className="flex flex-wrap items-center gap-2">
                     {permissions.canEdit && emp.work_status !== 'Nghỉ việc' && (
-                      <button
+                      <Button
                         type="button"
+                        variant="gold"
+                        size="sm"
                         onClick={() => {
-                          setResignDate(emp.termination_date || new Date().toISOString().slice(0, 10));
+                          setResignDate(
+                            emp.termination_date || new Date().toISOString().slice(0, 10),
+                          );
                           setResignReason(emp.termination_reason || '');
                           setResignModalOpen(true);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
                       >
                         <UserX className="w-3.5 h-3.5" />
                         Xác nhận nghỉ việc
-                      </button>
+                      </Button>
                     )}
                     {permissions.canEdit && !editingWork && (
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => setEditingWork(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         Cập nhật công việc / Điều chuyển
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -881,77 +1075,61 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                   />
 
                   <div>
-                    <div className="text-xs font-medium text-slate-500 mb-1">Phòng ban</div>
+                    <div className="text-xs font-medium text-stone-500 mb-1">Bộ phận</div>
                     {editingWork ? (
-                      <select
-                        value={workForm.department_id}
-                        onChange={(e) => {
-                          const nextDept = Number(e.target.value);
-                          const firstUnit = workUnits.find(
-                            (w) => w.department_id === nextDept && w.is_active,
-                          );
+                      <Select
+                        value={String(workForm.work_unit_id || '')}
+                        onValueChange={(val) => {
+                          if (!val) return;
+                          const nextUnitId = Number(val);
+                          const nextUnit = workUnits.find((w) => w.id === nextUnitId);
                           setWorkForm({
                             ...workForm,
-                            department_id: nextDept,
-                            work_unit_id: firstUnit?.id || workForm.work_unit_id,
+                            work_unit_id: nextUnitId,
+                            department_id: nextUnit?.department_id ?? workForm.department_id,
                           });
                         }}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                       >
-                        {departments
-                          .filter((d) => d.is_active)
-                          .map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.name}
-                            </option>
+                        <SelectTrigger className="w-full h-9 bg-white">
+                          <SelectValue>{selectedWorkUnitLabel}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {activeWorkUnits.map((u) => (
+                            <SelectItem key={u.id} value={String(u.id)}>
+                              {u.name}
+                            </SelectItem>
                           ))}
-                      </select>
+                        </SelectContent>
+                      </Select>
                     ) : (
-                      <div className="font-medium text-slate-900">{emp.department_name}</div>
+                      <div className="font-medium text-stone-900">{emp.work_unit_name}</div>
                     )}
                   </div>
 
                   <div>
-                    <div className="text-xs font-medium text-slate-500 mb-1">Bộ phận</div>
+                    <div className="text-xs font-medium text-stone-500 mb-1">Chức vụ</div>
                     {editingWork ? (
-                      <select
-                        value={workForm.work_unit_id}
-                        onChange={(e) =>
-                          setWorkForm({ ...workForm, work_unit_id: Number(e.target.value) })
+                      <Select
+                        value={String(workForm.position_id || '')}
+                        onValueChange={(val) =>
+                          val && setWorkForm({ ...workForm, position_id: Number(val) })
                         }
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                       >
-                        {workUnitsForSelectedDept.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger className="w-full h-9 bg-white">
+                          <SelectValue>{selectedPositionLabel}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {positions
+                            .filter((p) => p.is_active)
+                            .map((p) => (
+                              <SelectItem key={p.id} value={String(p.id)}>
+                                {p.name}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
                     ) : (
-                      <div className="font-medium text-slate-900">{emp.work_unit_name}</div>
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-medium text-slate-500 mb-1">Chức vụ</div>
-                    {editingWork ? (
-                      <select
-                        value={workForm.position_id}
-                        onChange={(e) =>
-                          setWorkForm({ ...workForm, position_id: Number(e.target.value) })
-                        }
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                      >
-                        {positions
-                          .filter((p) => p.is_active)
-                          .map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                      </select>
-                    ) : (
-                      <div className="font-medium text-slate-900">{emp.position_name}</div>
+                      <div className="font-medium text-stone-900">{emp.position_name}</div>
                     )}
                   </div>
 
@@ -1020,7 +1198,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                       }
                     />
                     {editingWork && (
-                      <p className="text-[11px] text-slate-500 mt-1">
+                      <p className="text-[11px] text-stone-500 mt-1">
                         Nhập ngày nghỉ việc sẽ tự động chuyển trạng thái sang &quot;Nghỉ việc&quot;.
                       </p>
                     )}
@@ -1040,549 +1218,794 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                 </div>
 
                 {editingWork && (
-                  <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
-                    <button
+                  <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-200">
+                    <Button
                       type="button"
+                      variant="outline"
                       onClick={() => {
                         setEditingWork(false);
                         setWorkForm(emp);
                       }}
-                      className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-lg"
                     >
                       Hủy
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-                    >
+                    </Button>
+                    <Button type="submit" disabled={saving}>
                       {saving ? 'Đang lưu...' : 'Lưu thông tin công việc'}
-                    </button>
+                    </Button>
                   </div>
                 )}
               </form>
 
               {/* Lịch sử công tác */}
-              <div className="pt-6 border-t border-slate-200">
-                <h4 className="text-sm font-semibold text-slate-900 mb-3">
-                  Lịch sử công tác & điều chuyển
+              <div className="pt-6 border-t border-stone-200">
+                <h4 className="text-sm font-semibold text-stone-900 mb-3">
+                  Lịch sử công tác &amp; điều chuyển
                 </h4>
-                <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                      <tr>
-                        <th className="py-2.5 px-3">Ngày hiệu lực</th>
-                        <th className="py-2.5 px-3">Loại thay đổi</th>
-                        <th className="py-2.5 px-3">Từ phòng/bộ phận</th>
-                        <th className="py-2.5 px-3">Đến phòng/bộ phận</th>
-                        <th className="py-2.5 px-3">Mô tả</th>
-                        <th className="py-2.5 px-3">Người thực hiện</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
+                <div className="border border-stone-200 rounded-lg overflow-hidden">
+                  <Table>
+                    <TableHeader className="bg-stone-50">
+                      <TableRow>
+                        <TableHead className="px-3 text-xs">Ngày hiệu lực</TableHead>
+                        <TableHead className="px-3 text-xs">Loại thay đổi</TableHead>
+                        <TableHead className="px-3 text-xs">Từ bộ phận</TableHead>
+                        <TableHead className="px-3 text-xs">Đến bộ phận</TableHead>
+                        <TableHead className="px-3 text-xs">Mô tả</TableHead>
+                        <TableHead className="px-3 text-xs">Người thực hiện</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {data.histories.map((h) => (
-                        <tr key={h.id}>
-                          <td className="py-2.5 px-3 font-mono">{h.effective_date}</td>
-                          <td className="py-2.5 px-3 font-medium text-slate-900">{h.change_type}</td>
-                          <td className="py-2.5 px-3 text-slate-500">
-                            {h.from_department ? `${h.from_department} / ${h.from_work_unit}` : '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-800">
-                            {h.to_department ? `${h.to_department} / ${h.to_work_unit}` : '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600">{h.description || '—'}</td>
-                          <td className="py-2.5 px-3 text-slate-500">{h.created_by || '—'}</td>
-                        </tr>
+                        <TableRow key={h.id}>
+                          <TableCell className="px-3 font-mono text-xs">{h.effective_date}</TableCell>
+                          <TableCell className="px-3 text-xs font-medium text-stone-900">
+                            {h.change_type}
+                          </TableCell>
+                          <TableCell className="px-3 text-xs text-stone-500">
+                            {h.from_work_unit || h.from_department || '—'}
+                          </TableCell>
+                          <TableCell className="px-3 text-xs text-stone-800">
+                            {h.to_work_unit || h.to_department || '—'}
+                          </TableCell>
+                          <TableCell className="px-3 text-xs text-stone-600 whitespace-normal">
+                            {h.description || '—'}
+                          </TableCell>
+                          <TableCell className="px-3 text-xs text-stone-500">
+                            {h.created_by || '—'}
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               </div>
 
               {/* Ghi chú HCNS */}
-              <div className="pt-6 border-t border-slate-200">
-                <h4 className="text-sm font-semibold text-slate-900 mb-3">Ghi chú hồ sơ HCNS</h4>
+              <div className="pt-6 border-t border-stone-200">
+                <h4 className="text-sm font-semibold text-stone-900 mb-3">Ghi chú hồ sơ HCNS</h4>
                 {permissions.canEdit && (
                   <form onSubmit={addNote} className="mb-4 flex flex-col sm:flex-row gap-2.5">
-                    <input
+                    <Input
                       type="text"
                       required
                       value={noteTitle}
                       onChange={(e) => setNoteTitle(e.target.value)}
                       placeholder="Tiêu đề ghi chú..."
-                      className="sm:w-60 px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      className="sm:w-60 h-9"
                     />
-                    <input
+                    <Input
                       type="text"
                       required
                       value={noteContent}
                       onChange={(e) => setNoteContent(e.target.value)}
                       placeholder="Nội dung ghi chú nội bộ..."
-                      className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      className="flex-1 h-9"
                     />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
-                    >
+                    <Button type="submit" variant="secondary" className="h-9 whitespace-nowrap">
                       Thêm ghi chú
-                    </button>
+                    </Button>
                   </form>
                 )}
                 {data.notes.length === 0 ? (
-                  <p className="text-xs text-slate-500">Chưa có ghi chú nào cho hồ sơ này.</p>
+                  <p className="text-xs text-stone-500">Chưa có ghi chú nào cho hồ sơ này.</p>
                 ) : (
                   <div className="space-y-2">
                     {data.notes.map((n) => (
-                      <div key={n.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-                        <div className="flex items-center justify-between font-semibold text-slate-900">
+                      <div
+                        key={n.id}
+                        className="p-3 rounded-lg bg-stone-50 border border-stone-200 text-xs"
+                      >
+                        <div className="flex items-center justify-between font-semibold text-stone-900">
                           <span>{n.title}</span>
-                          <span className="font-mono text-slate-400">{n.created_at.slice(0, 10)}</span>
+                          <span className="font-mono text-stone-400">{n.created_at.slice(0, 10)}</span>
                         </div>
-                        <p className="text-slate-600 mt-1">{n.content}</p>
+                        <p className="text-stone-600 mt-1">{n.content}</p>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            </TabsContent>
 
-          {/* TAB 3: HỢP ĐỒNG */}
-          {tab === 'contract' && (
-            <div className="space-y-4">
+            {/* TAB 3: HỢP ĐỒNG */}
+            <TabsContent
+              value="contract"
+              className={`mt-0 space-y-4 ${slideDir === 'next' ? 'animate-slide-next' : 'animate-slide-prev'}`}
+            >
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-slate-900">Quản lý hợp đồng lao động</h3>
+                <h3 className="text-base font-semibold text-stone-900">Quản lý hợp đồng lao động</h3>
                 {permissions.canEdit && (
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
                     onClick={() => setShowContractForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Thêm hợp đồng
-                  </button>
+                  </Button>
                 )}
               </div>
 
               {showContractForm && (
                 <form
                   onSubmit={addContract}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm"
+                  className="p-4 rounded-xl bg-stone-50 border border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm"
                 >
-                  <input
+                  <Input
                     type="text"
                     required
                     value={cNumber}
                     onChange={(e) => setCNumber(e.target.value)}
                     placeholder="Số hợp đồng (VD: HD-TY-0025)"
-                    className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
+                    className="h-9 bg-white font-mono"
                   />
-                  <select
-                    value={cType}
-                    onChange={(e) => setCType(e.target.value)}
-                    className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="Hợp đồng thử việc">Hợp đồng thử việc</option>
-                    <option value="Xác định thời hạn 12 tháng">Xác định thời hạn 12 tháng</option>
-                    <option value="Xác định thời hạn 24 tháng">Xác định thời hạn 24 tháng</option>
-                    <option value="Xác định thời hạn 36 tháng">Xác định thời hạn 36 tháng</option>
-                    <option value="Không xác định thời hạn">Không xác định thời hạn</option>
-                  </select>
-                  <select
-                    value={cStatus}
-                    onChange={(e) => setCStatus(e.target.value)}
-                    className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="Hiệu lực">Hiệu lực</option>
-                    <option value="Sắp hết hạn">Sắp hết hạn</option>
-                    <option value="Hết hạn">Hết hạn</option>
-                    <option value="Đã thanh lý">Đã thanh lý</option>
-                  </select>
+                  <Select value={cType} onValueChange={(v) => v && setCType(v)}>
+                    <SelectTrigger className="w-full h-9 bg-white">
+                      <SelectValue>{cType}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Hợp đồng thử việc">Hợp đồng thử việc</SelectItem>
+                      <SelectItem value="Xác định thời hạn 12 tháng">
+                        Xác định thời hạn 12 tháng
+                      </SelectItem>
+                      <SelectItem value="Xác định thời hạn 24 tháng">
+                        Xác định thời hạn 24 tháng
+                      </SelectItem>
+                      <SelectItem value="Xác định thời hạn 36 tháng">
+                        Xác định thời hạn 36 tháng
+                      </SelectItem>
+                      <SelectItem value="Không xác định thời hạn">
+                        Không xác định thời hạn
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select value={cStatus} onValueChange={(v) => v && setCStatus(v)}>
+                    <SelectTrigger className="w-full h-9 bg-white">
+                      <SelectValue>{cStatus}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Hiệu lực">Hiệu lực</SelectItem>
+                      <SelectItem value="Sắp hết hạn">Sắp hết hạn</SelectItem>
+                      <SelectItem value="Hết hạn">Hết hạn</SelectItem>
+                      <SelectItem value="Đã thanh lý">Đã thanh lý</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <div>
-                    <label className="block text-xs text-slate-500 mb-1">Ngày ký *</label>
-                    <input
+                    <Label className="block text-xs text-stone-500 mb-1">Ngày ký *</Label>
+                    <Input
                       type="date"
                       required
                       value={cSigned}
                       onChange={(e) => setCSigned(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
+                      className="h-9 bg-white font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-500 mb-1">Ngày bắt đầu *</label>
-                    <input
+                    <Label className="block text-xs text-stone-500 mb-1">Ngày bắt đầu *</Label>
+                    <Input
                       type="date"
                       required
                       value={cStart}
                       onChange={(e) => setCStart(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
+                      className="h-9 bg-white font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-500 mb-1">Ngày kết thúc</label>
-                    <input
+                    <Label className="block text-xs text-stone-500 mb-1">Ngày kết thúc</Label>
+                    <Input
                       type="date"
                       value={cEnd}
                       onChange={(e) => setCEnd(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
+                      className="h-9 bg-white font-mono"
                     />
                   </div>
-                  <input
+                  <Input
                     type="text"
                     value={cNotes}
                     onChange={(e) => setCNotes(e.target.value)}
                     placeholder="Ghi chú hợp đồng..."
-                    className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="sm:col-span-2 h-9 bg-white"
                   />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-                  >
+                  <Button type="submit" className="h-9">
                     Lưu hợp đồng
-                  </button>
+                  </Button>
                 </form>
               )}
 
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                    <tr>
-                      <th className="py-3 px-4">Số hợp đồng</th>
-                      <th className="py-3 px-4">Loại hợp đồng</th>
-                      <th className="py-3 px-4">Ngày ký</th>
-                      <th className="py-3 px-4">Hiệu lực</th>
-                      <th className="py-3 px-4">Trạng thái</th>
-                      <th className="py-3 px-4">Ghi chú</th>
-                      {permissions.canEdit && <th className="py-3 px-4 text-right">Cập nhật</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+              <div className="border border-stone-200 rounded-lg overflow-hidden">
+                <Table>
+                  <TableHeader className="bg-stone-50">
+                    <TableRow>
+                      <TableHead className="px-4">Số hợp đồng</TableHead>
+                      <TableHead className="px-4">Loại hợp đồng</TableHead>
+                      <TableHead className="px-4">Ngày ký</TableHead>
+                      <TableHead className="px-4">Hiệu lực</TableHead>
+                      <TableHead className="px-4">Trạng thái</TableHead>
+                      <TableHead className="px-4">Ghi chú</TableHead>
+                      {permissions.canEdit && <TableHead className="px-4 text-right">Cập nhật</TableHead>}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {data.contracts.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-8 text-center text-xs text-slate-500">
+                      <TableRow>
+                        <TableCell colSpan={7} className="py-8 text-center text-xs text-stone-500">
                           Chưa có hợp đồng nào được ghi nhận.
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ) : (
                       data.contracts.map((c) => (
-                        <tr key={c.id}>
-                          <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">
+                        <TableRow key={c.id}>
+                          <TableCell className="px-4 font-mono text-xs font-semibold text-[#991B1B]">
                             {c.contract_number}
-                          </td>
-                          <td className="py-3 px-4">{c.contract_type}</td>
-                          <td className="py-3 px-4 font-mono text-xs">{c.signed_date}</td>
-                          <td className="py-3 px-4 font-mono text-xs">
+                          </TableCell>
+                          <TableCell className="px-4">{c.contract_type}</TableCell>
+                          <TableCell className="px-4 font-mono text-xs">{c.signed_date}</TableCell>
+                          <TableCell className="px-4 font-mono text-xs">
                             {c.start_date} → {c.end_date || 'Không thời hạn'}
                             {c.days_remaining !== null &&
                               c.days_remaining !== undefined &&
                               c.days_remaining >= 0 &&
                               c.days_remaining <= 30 && (
-                                <div className="text-rose-700 font-semibold mt-0.5">
+                                <div className="text-[#991B1B] font-semibold mt-0.5">
                                   Còn {c.days_remaining} ngày
                                 </div>
                               )}
-                          </td>
-                          <td className="py-3 px-4">
+                          </TableCell>
+                          <TableCell className="px-4">
                             <StatusLabel status={c.status} />
-                          </td>
-                          <td className="py-3 px-4 text-xs text-slate-600">{c.notes || '—'}</td>
+                          </TableCell>
+                          <TableCell className="px-4 text-xs text-stone-600 whitespace-normal">
+                            {c.notes || '—'}
+                          </TableCell>
                           {permissions.canEdit && (
-                            <td className="py-3 px-4 text-right">
-                              <select
+                            <TableCell className="px-4 text-right">
+                              <Select
                                 value={c.status}
-                                onChange={(e) => updateContractStatus(c, e.target.value)}
-                                className="px-2 py-1 text-xs border border-slate-300 rounded bg-white"
+                                onValueChange={(val) => val && updateContractStatus(c, val)}
                               >
-                                <option value="Hiệu lực">Hiệu lực</option>
-                                <option value="Sắp hết hạn">Sắp hết hạn</option>
-                                <option value="Hết hạn">Hết hạn</option>
-                                <option value="Đã thanh lý">Đã thanh lý</option>
-                              </select>
-                            </td>
+                                <SelectTrigger size="sm" className="w-32 ml-auto bg-white text-xs">
+                                  <SelectValue>{c.status}</SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Hiệu lực">Hiệu lực</SelectItem>
+                                  <SelectItem value="Sắp hết hạn">Sắp hết hạn</SelectItem>
+                                  <SelectItem value="Hết hạn">Hết hạn</SelectItem>
+                                  <SelectItem value="Đã thanh lý">Đã thanh lý</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
                           )}
-                        </tr>
+                        </TableRow>
                       ))
                     )}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
-            </div>
-          )}
+            </TabsContent>
 
-          {/* TAB 4: BẢO HIỂM */}
-          {tab === 'insurance' && (
-            <div className="space-y-4">
+            {/* TAB 4: BẢO HIỂM */}
+            <TabsContent
+              value="insurance"
+              className={`mt-0 space-y-4 ${slideDir === 'next' ? 'animate-slide-next' : 'animate-slide-prev'}`}
+            >
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-slate-900">
+                <h3 className="text-base font-semibold text-stone-900">
                   Thông tin Bảo hiểm xã hội (BHXH)
                 </h3>
                 {permissions.canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => setShowInsForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-                  >
+                  <Button type="button" size="sm" onClick={() => setShowInsForm((v) => !v)}>
                     <Plus className="w-3.5 h-3.5" />
                     Cập nhật BHXH
-                  </button>
+                  </Button>
                 )}
               </div>
 
               {showInsForm && (
                 <form
                   onSubmit={addInsurance}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm"
+                  className="p-4 rounded-xl bg-stone-50 border border-stone-200 grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm"
                 >
-                  <input
+                  <Input
                     type="text"
                     required
                     value={insNumber}
                     onChange={(e) => setInsNumber(e.target.value)}
                     placeholder="Mã số BHXH"
-                    className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
+                    className="h-9 bg-white font-mono"
                   />
-                  <input
+                  <Input
                     type="date"
                     value={insStart}
                     onChange={(e) => setInsStart(e.target.value)}
-                    className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
+                    className="h-9 bg-white font-mono"
                   />
-                  <select
-                    value={insStatus}
-                    onChange={(e) => setInsStatus(e.target.value)}
-                    className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="Đang tham gia">Đang tham gia</option>
-                    <option value="Chưa tham gia">Chưa tham gia</option>
-                    <option value="Tạm dừng">Tạm dừng</option>
-                    <option value="Đã chốt sổ">Đã chốt sổ</option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg"
-                  >
+                  <Select value={insStatus} onValueChange={(v) => v && setInsStatus(v)}>
+                    <SelectTrigger className="w-full h-9 bg-white">
+                      <SelectValue>{insStatus}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Đang tham gia">Đang tham gia</SelectItem>
+                      <SelectItem value="Chưa tham gia">Chưa tham gia</SelectItem>
+                      <SelectItem value="Tạm dừng">Tạm dừng</SelectItem>
+                      <SelectItem value="Đã chốt sổ">Đã chốt sổ</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button type="submit" className="h-9">
                     Lưu BHXH
-                  </button>
-                  <input
+                  </Button>
+                  <Input
                     type="text"
                     value={insNotes}
                     onChange={(e) => setInsNotes(e.target.value)}
                     placeholder="Ghi chú bảo hiểm..."
-                    className="sm:col-span-4 px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="sm:col-span-4 h-9 bg-white"
                   />
                 </form>
               )}
 
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                    <tr>
-                      <th className="py-3 px-4">Mã số BHXH</th>
-                      <th className="py-3 px-4">Ngày bắt đầu tham gia</th>
-                      <th className="py-3 px-4">Trạng thái tham gia</th>
-                      <th className="py-3 px-4">Ghi chú</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+              <div className="border border-stone-200 rounded-lg overflow-hidden">
+                <Table>
+                  <TableHeader className="bg-stone-50">
+                    <TableRow>
+                      <TableHead className="px-4">Mã số BHXH</TableHead>
+                      <TableHead className="px-4">Ngày bắt đầu tham gia</TableHead>
+                      <TableHead className="px-4">Trạng thái tham gia</TableHead>
+                      <TableHead className="px-4">Ghi chú</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {data.insurances.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="py-8 text-center text-xs text-slate-500">
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-8 text-center text-xs text-stone-500">
                           Chưa có dữ liệu bảo hiểm.
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ) : (
                       data.insurances.map((ins) => (
-                        <tr key={ins.id}>
-                          <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">
+                        <TableRow key={ins.id}>
+                          <TableCell className="px-4 font-mono text-xs font-semibold text-[#991B1B]">
                             {ins.social_insurance_number}
-                          </td>
-                          <td className="py-3 px-4 font-mono text-xs">{ins.start_date || '—'}</td>
-                          <td className="py-3 px-4">
+                          </TableCell>
+                          <TableCell className="px-4 font-mono text-xs">
+                            {ins.start_date || '—'}
+                          </TableCell>
+                          <TableCell className="px-4">
                             <StatusLabel status={ins.status} />
-                          </td>
-                          <td className="py-3 px-4 text-xs text-slate-600">{ins.notes || '—'}</td>
-                        </tr>
+                          </TableCell>
+                          <TableCell className="px-4 text-xs text-stone-600 whitespace-normal">
+                            {ins.notes || '—'}
+                          </TableCell>
+                        </TableRow>
                       ))
                     )}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
-            </div>
-          )}
+            </TabsContent>
 
-          {/* TAB 5: NGƯỜI THÂN & PHỤ THUỘC */}
-          {tab === 'dependents' && (
-            <div className="space-y-4">
+            {/* TAB 5: NGƯỜI PHỤ THUỘC GIẢM TRỪ GIA CẢNH */}
+            <TabsContent
+              value="dependents"
+              className={`mt-0 space-y-4 ${slideDir === 'next' ? 'animate-slide-next' : 'animate-slide-prev'}`}
+            >
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-slate-900">
-                  Người thân và người phụ thuộc giảm trừ gia cảnh
-                </h3>
+                <div>
+                  <h3 className="text-base font-semibold text-stone-900">
+                    Người phụ thuộc giảm trừ gia cảnh
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Quản lý đối tượng người phụ thuộc đăng ký giảm trừ thuế thu nhập cá nhân.
+                  </p>
+                </div>
                 {permissions.canEdit && permissions.canViewSensitive && (
-                  <button
+                  <Button
                     type="button"
-                    onClick={() => setShowDepForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
+                    size="sm"
+                    onClick={() => {
+                      if (showDepForm) {
+                        setShowDepForm(false);
+                        resetDepForm();
+                      } else {
+                        resetDepForm();
+                        setShowDepForm(true);
+                      }
+                    }}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Thêm người thân
-                  </button>
+                    {showDepForm ? 'Đóng biểu mẫu' : 'Thêm người phụ thuộc'}
+                  </Button>
                 )}
               </div>
 
               {!permissions.canViewSensitive ? (
-                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-slate-500" />
-                  Thông tin người thân và người phụ thuộc tính thuế bị giới hạn theo phân quyền.
+                <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 text-xs text-stone-600 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-stone-500" />
+                  Thông tin người phụ thuộc giảm trừ gia cảnh bị giới hạn theo phân quyền.
                 </div>
               ) : (
                 <>
                   {showDepForm && (
                     <form
-                      onSubmit={addDependent}
-                      className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm"
+                      onSubmit={saveDependent}
+                      className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3 text-sm"
                     >
-                      <input
-                        type="text"
-                        required
-                        value={depName}
-                        onChange={(e) => setDepName(e.target.value)}
-                        placeholder="Họ tên người thân *"
-                        className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={depRel}
-                        onChange={(e) => setDepRel(e.target.value)}
-                        placeholder="Mối quan hệ (Vợ/Chồng/Con/Cha/Mẹ)"
-                        className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                      />
-                      <input
-                        type="date"
-                        value={depDob}
-                        onChange={(e) => setDepDob(e.target.value)}
-                        className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                      />
-                      <input
-                        type="text"
-                        value={depPhone}
-                        onChange={(e) => setDepPhone(e.target.value)}
-                        placeholder="Số điện thoại"
-                        className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                      />
-                      <input
-                        type="text"
-                        value={depAddr}
-                        onChange={(e) => setDepAddr(e.target.value)}
-                        placeholder="Địa chỉ liên hệ"
-                        className="sm:col-span-2 px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                      />
-                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={depTax}
-                          onChange={(e) => setDepTax(e.target.checked)}
-                        />
-                        Người phụ thuộc tính thuế TNCN
-                      </label>
-                      <input
-                        type="date"
-                        value={depTaxStart}
-                        onChange={(e) => setDepTaxStart(e.target.value)}
-                        title="Giảm trừ từ ngày"
-                        className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                      />
-                      <div className="flex gap-2">
-                        <input
-                          type="date"
-                          value={depTaxEnd}
-                          onChange={(e) => setDepTaxEnd(e.target.value)}
-                          title="Giảm trừ đến ngày"
-                          className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                        />
-                        <button
-                          type="submit"
-                          className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg"
-                        >
-                          Lưu
-                        </button>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-[#991B1B]">
+                          {editingDepId
+                            ? 'Cập nhật thông tin người phụ thuộc'
+                            : 'Thêm mới người phụ thuộc giảm trừ'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Họ và tên người phụ thuộc *
+                          </Label>
+                          <Input
+                            type="text"
+                            required
+                            value={depName}
+                            onChange={(e) => setDepName(e.target.value)}
+                            placeholder="Nguyễn Châu Anh"
+                            className="h-9 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Mối quan hệ *
+                          </Label>
+                          <Select
+                            value={depRel}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              setDepRel(val);
+                              applyDependentAutoRule(val, depDob, depTaxStart, 'rel');
+                            }}
+                          >
+                            <SelectTrigger className="w-full h-9 bg-white">
+                              <SelectValue>{depRel}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {baseRelOptions.map((opt) => (
+                                <SelectItem key={opt} value={opt}>
+                                  {opt}
+                                </SelectItem>
+                              ))}
+                              {!baseRelOptions.includes(depRel) && (
+                                <SelectItem value={depRel}>{depRel}</SelectItem>
+                              )}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Ngày sinh người phụ thuộc
+                          </Label>
+                          <Input
+                            type="date"
+                            value={depDob}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDepDob(val);
+                              applyDependentAutoRule(depRel, val, depTaxStart, 'dob');
+                            }}
+                            className="h-9 bg-white font-mono"
+                          />
+                        </div>
+
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Số CCCD / Định danh
+                          </Label>
+                          <Input
+                            type="text"
+                            value={depIdCard}
+                            onChange={(e) => setDepIdCard(e.target.value)}
+                            placeholder="030309007298"
+                            className="h-9 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            MST / Mã định danh
+                          </Label>
+                          <Input
+                            type="text"
+                            value={depTaxCode}
+                            onChange={(e) => setDepTaxCode(e.target.value)}
+                            placeholder="8440163433"
+                            className="h-9 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Tình trạng hồ sơ
+                          </Label>
+                          <Select
+                            value={depDocStatus}
+                            onValueChange={(v) => v && setDepDocStatus(v)}
+                          >
+                            <SelectTrigger className="w-full h-9 bg-white">
+                              <SelectValue>{depDocStatus}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Đủ hồ sơ">Đủ hồ sơ</SelectItem>
+                              <SelectItem value="Thiếu hồ sơ">Thiếu hồ sơ</SelectItem>
+                              <SelectItem value="Chờ bổ sung">Chờ bổ sung</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Giảm trừ từ (Ngày)
+                          </Label>
+                          <Input
+                            type="date"
+                            value={depTaxStart}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDepTaxStart(val);
+                              applyDependentAutoRule(depRel, depDob, val, 'start');
+                            }}
+                            className="h-9 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Giảm trừ đến (Ngày)
+                          </Label>
+                          <Input
+                            type="date"
+                            value={depTaxEnd}
+                            onChange={(e) => setDepTaxEnd(e.target.value)}
+                            className="h-9 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="block text-xs font-medium text-stone-700 mb-1">
+                            Ghi chú
+                          </Label>
+                          <Input
+                            type="text"
+                            value={depNotes}
+                            onChange={(e) => setDepNotes(e.target.value)}
+                            placeholder="Tự tính 18 tuổi / Tự cộng 4 năm ĐH..."
+                            className="h-9 bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      {(depRel.toLowerCase().includes('dưới 18') ||
+                        depRel.toLowerCase().includes('đh') ||
+                        depRel.toLowerCase().includes('cđ')) && (
+                        <div className="text-[11px] text-[#78350F] bg-[#FEF3C7] border border-[#F4B400]/50 rounded-lg px-3 py-1.5">
+                          {depRel.toLowerCase().includes('dưới 18')
+                            ? 'Công thức tự động: Tính từ Ngày sinh đến ngày đủ 18 tuổi (Giảm trừ đến = Ngày sinh + 18 năm).'
+                            : 'Công thức tự động: Tính theo Ngày sinh (đủ 18 tuổi) cộng thêm 4 năm ĐH, hoặc tự cộng 4 năm nếu bạn chỉnh lại Giảm trừ từ (Ngày).'}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                          <Checkbox
+                            checked={depTax}
+                            onCheckedChange={(checked) => setDepTax(Boolean(checked))}
+                          />
+                          <span>Đang đăng ký giảm trừ gia cảnh (Thuế TNCN)</span>
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setShowDepForm(false);
+                              resetDepForm();
+                            }}
+                          >
+                            Hủy
+                          </Button>
+                          <Button type="submit" size="sm">
+                            {editingDepId ? 'Cập nhật người phụ thuộc' : 'Lưu người phụ thuộc'}
+                          </Button>
+                        </div>
                       </div>
                     </form>
                   )}
 
-                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                        <tr>
-                          <th className="py-3 px-4">Họ và tên</th>
-                          <th className="py-3 px-4">Mối quan hệ</th>
-                          <th className="py-3 px-4">Ngày sinh</th>
-                          <th className="py-3 px-4">Điện thoại / Địa chỉ</th>
-                          <th className="py-3 px-4">Giảm trừ gia cảnh</th>
-                          {permissions.canEdit && <th className="py-3 px-4 text-right">Xóa</th>}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
+                  <div className="border border-stone-200 rounded-lg overflow-hidden">
+                    <Table>
+                      <TableHeader className="bg-stone-50">
+                        <TableRow>
+                          <TableHead className="px-3 text-xs">STT</TableHead>
+                          <TableHead className="px-3 text-xs">Họ và tên người phụ thuộc</TableHead>
+                          <TableHead className="px-3 text-xs">Ngày sinh / Tuổi</TableHead>
+                          <TableHead className="px-3 text-xs">Mối quan hệ</TableHead>
+                          <TableHead className="px-3 text-xs">Số CCCD / Định danh</TableHead>
+                          <TableHead className="px-3 text-xs">MST / Mã định danh</TableHead>
+                          <TableHead className="px-3 text-xs">Thời gian giảm trừ</TableHead>
+                          <TableHead className="px-3 text-xs">Hồ sơ &amp; Rà soát</TableHead>
+                          <TableHead className="px-3 text-xs">Ghi chú</TableHead>
+                          {permissions.canEdit && (
+                            <TableHead className="px-3 text-xs text-right">Thao tác</TableHead>
+                          )}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {data.dependents.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} className="py-8 text-center text-xs text-slate-500">
-                              Chưa có thông tin người thân / người phụ thuộc.
-                            </td>
-                          </tr>
+                          <TableRow>
+                            <TableCell
+                              colSpan={10}
+                              className="py-8 text-center text-xs text-stone-500"
+                            >
+                              Chưa có người phụ thuộc giảm trừ gia cảnh nào được đăng ký.
+                            </TableCell>
+                          </TableRow>
                         ) : (
-                          data.dependents.map((d) => (
-                            <tr key={d.id}>
-                              <td className="py-3 px-4 font-medium text-slate-900">{d.full_name}</td>
-                              <td className="py-3 px-4">{d.relationship}</td>
-                              <td className="py-3 px-4 font-mono text-xs">
-                                {d.date_of_birth || '—'}
-                              </td>
-                              <td className="py-3 px-4 text-xs text-slate-600">
-                                <div className="font-mono">{d.phone || '—'}</div>
-                                <div>{d.address || ''}</div>
-                              </td>
-                              <td className="py-3 px-4 text-xs">
-                                {d.is_tax_dependent ? (
-                                  <span className="text-emerald-700 font-medium">
-                                    Có đăng ký ({d.tax_deduction_start || '—'} →{' '}
-                                    {d.tax_deduction_end || 'Hiện tại'})
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-500">Không đăng ký</span>
-                                )}
-                              </td>
-                              {permissions.canEdit && (
-                                <td className="py-3 px-4 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => removeDependent(d.id)}
-                                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
-                                    aria-label="Xóa"
+                          data.dependents.map((d, idx) => {
+                            const age = (() => {
+                              if (!d.date_of_birth) return null;
+                              const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d.date_of_birth);
+                              if (!m) return null;
+                              const now = new Date();
+                              let a = now.getFullYear() - Number(m[1]);
+                              if (
+                                now.getMonth() + 1 < Number(m[2]) ||
+                                (now.getMonth() + 1 === Number(m[2]) &&
+                                  now.getDate() < Number(m[3]))
+                              ) {
+                                a -= 1;
+                              }
+                              return a >= 0 ? a : null;
+                            })();
+                            const todayStr = new Date().toISOString().slice(0, 10);
+                            const effStatus = !d.is_tax_dependent
+                              ? 'Chờ đăng ký'
+                              : d.tax_deduction_end && d.tax_deduction_end < todayStr
+                                ? 'Đã kết thúc giảm trừ'
+                                : d.tax_deduction_start && d.tax_deduction_start > todayStr
+                                  ? 'Chờ đăng ký'
+                                  : 'Đang giảm trừ';
+                            const docStatus = d.document_status || 'Đủ hồ sơ';
+                            const warning =
+                              emp.work_status === 'Nghỉ việc'
+                                ? 'CNV đã nghỉ việc'
+                                : docStatus !== 'Đủ hồ sơ'
+                                  ? docStatus
+                                  : d.is_tax_dependent &&
+                                      d.tax_deduction_end &&
+                                      d.tax_deduction_end < todayStr
+                                    ? 'Hết hạn giảm trừ'
+                                    : d.relationship.toLowerCase().includes('dưới 18') &&
+                                        age !== null &&
+                                        age >= 18
+                                      ? 'Đã đủ/quá 18 tuổi'
+                                      : 'Hợp lệ';
+
+                            return (
+                              <TableRow key={d.id}>
+                                <TableCell className="px-3 text-xs text-stone-500 tabular-nums">
+                                  {idx + 1}
+                                </TableCell>
+                                <TableCell className="px-3 text-xs font-medium text-stone-900 whitespace-nowrap">
+                                  {d.full_name}
+                                </TableCell>
+                                <TableCell className="px-3 text-xs whitespace-nowrap">
+                                  <div className="font-mono text-stone-800">
+                                    {d.date_of_birth || '—'}
+                                  </div>
+                                  {age !== null && (
+                                    <div className="text-[11px] text-stone-500">{age} tuổi</div>
+                                  )}
+                                </TableCell>
+                                <TableCell className="px-3 text-xs whitespace-nowrap text-stone-700">
+                                  {d.relationship}
+                                </TableCell>
+                                <TableCell className="px-3 font-mono text-xs text-stone-800 whitespace-nowrap">
+                                  {d.id_card_number || '—'}
+                                </TableCell>
+                                <TableCell className="px-3 font-mono text-xs text-stone-800 whitespace-nowrap">
+                                  {d.tax_code || '—'}
+                                </TableCell>
+                                <TableCell className="px-3 text-xs whitespace-nowrap">
+                                  <div className="font-mono text-stone-800">
+                                    {d.tax_deduction_start || '—'} → {d.tax_deduction_end || '—'}
+                                  </div>
+                                  <div
+                                    className={`text-[11px] font-medium ${
+                                      effStatus === 'Đang giảm trừ'
+                                        ? 'text-emerald-700'
+                                        : effStatus === 'Chờ đăng ký'
+                                          ? 'text-[#B45309]'
+                                          : 'text-stone-500'
+                                    }`}
                                   >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </td>
-                              )}
-                            </tr>
-                          ))
+                                    {effStatus}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="px-3 text-xs whitespace-nowrap space-y-1">
+                                  <div className="text-stone-700">{docStatus}</div>
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${
+                                      warning === 'Hợp lệ'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-[#FEF3C7] text-[#78350F]'
+                                    }`}
+                                  >
+                                    {warning}
+                                  </span>
+                                </TableCell>
+                                <TableCell className="px-3 text-xs text-stone-600 max-w-[180px] whitespace-normal">
+                                  {d.notes || '—'}
+                                </TableCell>
+                                {permissions.canEdit && (
+                                  <TableCell className="px-3 text-right whitespace-nowrap">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      onClick={() => startEditDependent(d)}
+                                      className="mr-1 text-stone-600 hover:text-[#991B1B]"
+                                      aria-label="Sửa"
+                                      title="Chỉnh sửa người phụ thuộc"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      onClick={() => removeDependent(d.id)}
+                                      className="text-rose-600 hover:bg-rose-50"
+                                      aria-label="Xóa"
+                                      title="Xóa người phụ thuộc"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </Button>
+                                  </TableCell>
+                                )}
+                              </TableRow>
+                            );
+                          })
                         )}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
                 </>
               )}
-            </div>
-          )}
+            </TabsContent>
 
-          {/* TAB 6: THEO DÕI HỒ SƠ GIẤY (TRẠNG THÁI ONLY - KHÔNG UPLOAD FILE) */}
-          {tab === 'checklist' && (
-            <div className="space-y-4">
+            {/* TAB 6: THEO DÕI HỒ SƠ GIẤY (TRẠNG THÁI ONLY - KHÔNG UPLOAD FILE) */}
+            <TabsContent
+              value="checklist"
+              className={`mt-0 space-y-4 ${slideDir === 'next' ? 'animate-slide-next' : 'animate-slide-prev'}`}
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-base font-semibold text-slate-900">
+                  <h3 className="text-base font-semibold text-stone-900">
                     Theo dõi hồ sơ giấy đã nộp
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-stone-500 mt-0.5">
                     Chỉ quản lý trạng thái tiếp nhận hồ sơ bản cứng tại phòng HCNS, không lưu trữ tệp đính kèm hay hình ảnh.
                   </p>
                 </div>
@@ -1590,40 +2013,41 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                 {permissions.canEdit && (
                   <div className="flex items-center gap-2 shrink-0">
                     {hasChecklistChanges && (
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         disabled={savingChecklist}
                         onClick={resetChecklistDrafts}
-                        className="px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
                       >
                         Hoàn tác
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       type="button"
+                      size="sm"
                       disabled={savingChecklist || !hasChecklistChanges}
                       onClick={saveAllChecklist}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
                     >
                       <Check className="w-3.5 h-3.5" />
                       {savingChecklist ? 'Đang lưu...' : 'Lưu tất cả thay đổi'}
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
 
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                    <tr>
-                      <th className="py-3 px-4">Loại hồ sơ</th>
-                      <th className="py-3 px-4">Tình trạng</th>
-                      <th className="py-3 px-4">Ngày nhận</th>
-                      <th className="py-3 px-4">Người xác nhận</th>
-                      <th className="py-3 px-4">Ghi chú</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+              <div className="border border-stone-200 rounded-lg overflow-hidden">
+                <Table>
+                  <TableHeader className="bg-stone-50">
+                    <TableRow>
+                      <TableHead className="px-4">Loại hồ sơ</TableHead>
+                      <TableHead className="px-4">Tình trạng</TableHead>
+                      <TableHead className="px-4">Ngày nhận</TableHead>
+                      <TableHead className="px-4">Người xác nhận</TableHead>
+                      <TableHead className="px-4">Ghi chú</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {data.checklist.map((item) => {
                       const draft = checklistEdits[item.id] || {
                         status: item.status,
@@ -1632,46 +2056,51 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                         notes: item.notes || '',
                       };
                       return (
-                        <tr key={item.id}>
-                          <td className="py-2.5 px-4 font-medium text-slate-900 whitespace-nowrap">
+                        <TableRow key={item.id}>
+                          <TableCell className="px-4 font-medium text-stone-900 whitespace-nowrap">
                             {item.document_type}
                             {item.document_type === 'Ảnh thẻ' && (
-                              <span className="block text-[11px] font-normal text-slate-400">
+                              <span className="block text-[11px] font-normal text-stone-400">
                                 Chỉ theo dõi đã nộp bản giấy
                               </span>
                             )}
-                          </td>
-                          <td className="py-2.5 px-4">
+                          </TableCell>
+                          <TableCell className="px-4">
                             {permissions.canEdit ? (
-                              <select
+                              <Select
                                 value={draft.status}
-                                onChange={(e) =>
+                                onValueChange={(val) => {
+                                  if (!val) return;
                                   setChecklistEdits((prev) => ({
                                     ...prev,
                                     [item.id]: {
                                       ...draft,
-                                      status: e.target.value as DocumentStatus,
+                                      status: val as DocumentStatus,
                                       received_date:
-                                        e.target.value === 'Đã nhận' && !draft.received_date
+                                        val === 'Đã nhận' && !draft.received_date
                                           ? new Date().toISOString().slice(0, 10)
                                           : draft.received_date,
                                     },
-                                  }))
-                                }
-                                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                                  }));
+                                }}
                               >
-                                <option value="Chưa nhận">Chưa nhận</option>
-                                <option value="Đã nhận">Đã nhận</option>
-                                <option value="Cần bổ sung">Cần bổ sung</option>
-                                <option value="Không áp dụng">Không áp dụng</option>
-                              </select>
+                                <SelectTrigger size="sm" className="w-36 bg-white text-xs">
+                                  <SelectValue>{draft.status}</SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Chưa nhận">Chưa nhận</SelectItem>
+                                  <SelectItem value="Đã nhận">Đã nhận</SelectItem>
+                                  <SelectItem value="Cần bổ sung">Cần bổ sung</SelectItem>
+                                  <SelectItem value="Không áp dụng">Không áp dụng</SelectItem>
+                                </SelectContent>
+                              </Select>
                             ) : (
                               <StatusLabel status={item.status} />
                             )}
-                          </td>
-                          <td className="py-2.5 px-4">
+                          </TableCell>
+                          <TableCell className="px-4">
                             {permissions.canEdit ? (
-                              <input
+                              <Input
                                 type="date"
                                 value={draft.received_date}
                                 onChange={(e) =>
@@ -1680,15 +2109,15 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                     [item.id]: { ...draft, received_date: e.target.value },
                                   }))
                                 }
-                                className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg"
+                                className="h-8 text-xs font-mono w-36 bg-white"
                               />
                             ) : (
                               <span className="font-mono text-xs">{item.received_date || '—'}</span>
                             )}
-                          </td>
-                          <td className="py-2.5 px-4">
+                          </TableCell>
+                          <TableCell className="px-4">
                             {permissions.canEdit ? (
-                              <input
+                              <Input
                                 type="text"
                                 value={draft.confirmed_by}
                                 onChange={(e) =>
@@ -1698,15 +2127,15 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                   }))
                                 }
                                 placeholder="Cán bộ HCNS"
-                                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-36"
+                                className="h-8 text-xs w-36 bg-white"
                               />
                             ) : (
                               <span className="text-xs">{item.confirmed_by || '—'}</span>
                             )}
-                          </td>
-                          <td className="py-2.5 px-4">
+                          </TableCell>
+                          <TableCell className="px-4">
                             {permissions.canEdit ? (
-                              <input
+                              <Input
                                 type="text"
                                 value={draft.notes}
                                 onChange={(e) =>
@@ -1716,22 +2145,22 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                   }))
                                 }
                                 placeholder="Ghi chú..."
-                                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-full min-w-[140px]"
+                                className="h-8 text-xs w-full min-w-[140px] bg-white"
                               />
                             ) : (
-                              <span className="text-xs text-slate-600">{item.notes || '—'}</span>
+                              <span className="text-xs text-stone-600">{item.notes || '—'}</span>
                             )}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
-            </div>
-          )}
-        </div>
-      </div>
+            </TabsContent>
+          </CardContent>
+        </Tabs>
+      </Card>
 
       <ConfirmDialog
         open={archiveConfirm}
@@ -1743,75 +2172,77 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
         onCancel={() => setArchiveConfirm(false)}
       />
 
-      {resignModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-start gap-3 mb-4">
-              <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+      <Dialog
+        open={resignModalOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !resigning) setResignModalOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-md p-6">
+          <DialogHeader>
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-[#FEF3C7] text-[#991B1B] border border-[#F4B400]/50 flex items-center justify-center shrink-0">
                 <UserX className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-semibold text-slate-900">Xác nhận nghỉ việc</h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Nhân viên <strong className="text-slate-900">{emp.employee_code}</strong> —{' '}
+                <DialogTitle className="text-base font-semibold text-stone-900">
+                  Xác nhận nghỉ việc
+                </DialogTitle>
+                <DialogDescription className="text-xs text-stone-600 mt-0.5">
+                  Nhân viên <strong className="text-stone-900">{emp.employee_code}</strong> —{' '}
                   {emp.full_name}
-                </p>
+                </DialogDescription>
               </div>
             </div>
+          </DialogHeader>
 
-            <form onSubmit={confirmResignation} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Ngày nghỉ việc *
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={resignDate}
-                  onChange={(e) => setResignDate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-                />
-              </div>
+          <form onSubmit={confirmResignation} className="space-y-4">
+            <div>
+              <Label className="block text-xs font-medium text-stone-700 mb-1">
+                Ngày nghỉ việc *
+              </Label>
+              <Input
+                type="date"
+                required
+                value={resignDate}
+                onChange={(e) => setResignDate(e.target.value)}
+                className="h-9 font-mono"
+              />
+            </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Lý do nghỉ việc
-                </label>
-                <textarea
-                  rows={3}
-                  value={resignReason}
-                  onChange={(e) => setResignReason(e.target.value)}
-                  placeholder="Ví dụ: Xin nghỉ theo nguyện vọng, chuyển công tác..."
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
+            <div>
+              <Label className="block text-xs font-medium text-stone-700 mb-1">
+                Lý do nghỉ việc
+              </Label>
+              <Textarea
+                rows={3}
+                value={resignReason}
+                onChange={(e) => setResignReason(e.target.value)}
+                placeholder="Ví dụ: Xin nghỉ theo nguyện vọng, chuyển công tác..."
+              />
+            </div>
 
-              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                Khi xác nhận, trạng thái làm việc của nhân viên sẽ tự động chuyển sang{' '}
-                <strong>Nghỉ việc</strong> và được ghi nhận vào lịch sử công tác.
-              </div>
+            <div className="p-3 rounded-lg bg-[#FEF3C7] border border-[#F4B400]/50 text-xs text-[#78350F]">
+              Khi xác nhận, trạng thái làm việc của nhân viên sẽ tự động chuyển sang{' '}
+              <strong>Nghỉ việc</strong> và được ghi nhận vào lịch sử công tác.
+            </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={resigning}
-                  onClick={() => setResignModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={resigning}
-                  className="px-4 py-2 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-lg"
-                >
-                  {resigning ? 'Đang cập nhật...' : 'Xác nhận nghỉ việc'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={resigning}
+                onClick={() => setResignModalOpen(false)}
+              >
+                Hủy
+              </Button>
+              <Button type="submit" variant="gold" disabled={resigning}>
+                {resigning ? 'Đang cập nhật...' : 'Xác nhận nghỉ việc'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
@@ -1825,18 +2256,16 @@ const Field: React.FC<{
   onChange?: (val: string) => void;
 }> = ({ label, value, editing = false, type = 'text', mono = false, onChange }) => (
   <div>
-    <div className="text-xs font-medium text-slate-500 mb-1">{label}</div>
+    <div className="text-xs font-medium text-stone-500 mb-1">{label}</div>
     {editing && onChange ? (
-      <input
+      <Input
         type={type}
         value={value === '—' ? '' : value}
         onChange={(e) => onChange(e.target.value)}
-        className={`w-full px-3 py-2 text-sm border border-slate-300 rounded-lg ${
-          mono ? 'font-mono' : ''
-        }`}
+        className={`h-9 bg-white ${mono ? 'font-mono' : ''}`}
       />
     ) : (
-      <div className={`font-medium text-slate-900 ${mono ? 'font-mono' : ''}`}>{value}</div>
+      <div className={`font-medium text-stone-900 ${mono ? 'font-mono' : ''}`}>{value}</div>
     )}
   </div>
 );
@@ -1847,23 +2276,27 @@ const SelectField: React.FC<{
   options: string[];
   editing?: boolean;
   onChange?: (val: string) => void;
-}> = ({ label, value, options, editing = false, onChange }) => (
-  <div>
-    <div className="text-xs font-medium text-slate-500 mb-1">{label}</div>
-    {editing && onChange ? (
-      <select
-        value={value === '—' ? options[0] : value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-      >
-        {options.map((opt) => (
-          <option key={opt} value={opt}>
-            {opt}
-          </option>
-        ))}
-      </select>
-    ) : (
-      <div className="font-medium text-slate-900">{value}</div>
-    )}
-  </div>
-);
+}> = ({ label, value, options, editing = false, onChange }) => {
+  const currentVal = value === '—' ? options[0] : value;
+  return (
+    <div>
+      <div className="text-xs font-medium text-stone-500 mb-1">{label}</div>
+      {editing && onChange ? (
+        <Select value={currentVal} onValueChange={(v) => v && onChange(v)}>
+          <SelectTrigger className="w-full h-9 bg-white">
+            <SelectValue>{currentVal}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((opt) => (
+              <SelectItem key={opt} value={opt}>
+                {opt}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <div className="font-medium text-stone-900">{value}</div>
+      )}
+    </div>
+  );
+};

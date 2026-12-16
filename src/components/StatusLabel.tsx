@@ -1,5 +1,63 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Clock, MinusCircle, UserRound, XCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  MinusCircle,
+  ShieldCheck,
+  UserCheck,
+  UserCog,
+  UserRound,
+  XCircle,
+} from 'lucide-react';
+import type { UserRole } from '../types/hrm.ts';
+
+export const RoleAvatar: React.FC<{ role: UserRole | string; size?: 'sm' | 'md' }> = ({
+  role,
+  size = 'md',
+}) => {
+  const sizeClass = size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
+  const iconSize = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4';
+
+  switch (role) {
+    case 'admin':
+      return (
+        <span
+          className={`${sizeClass} rounded-full bg-[#991B1B] text-[#F4B400] ring-1 ring-[#F4B400]/60 flex items-center justify-center shrink-0 shadow-xs`}
+          aria-hidden="true"
+        >
+          <ShieldCheck className={iconSize} />
+        </span>
+      );
+    case 'hcns':
+      return (
+        <span
+          className={`${sizeClass} rounded-full bg-[#F4B400] text-[#450A0A] flex items-center justify-center shrink-0 shadow-xs`}
+          aria-hidden="true"
+        >
+          <UserCheck className={iconSize} />
+        </span>
+      );
+    case 'department_manager':
+      return (
+        <span
+          className={`${sizeClass} rounded-full bg-[#FEF3C7] text-[#991B1B] border border-[#F4B400]/60 flex items-center justify-center shrink-0 shadow-xs`}
+          aria-hidden="true"
+        >
+          <UserCog className={iconSize} />
+        </span>
+      );
+    default:
+      return (
+        <span
+          className={`${sizeClass} rounded-full bg-stone-200 text-stone-700 border border-stone-300 flex items-center justify-center shrink-0`}
+          aria-hidden="true"
+        >
+          <UserRound className={iconSize} />
+        </span>
+      );
+  }
+};
 
 export const NeutralAvatar: React.FC<{ name: string; size?: 'sm' | 'md' | 'lg' }> = ({
   name,
@@ -20,10 +78,10 @@ export const NeutralAvatar: React.FC<{ name: string; size?: 'sm' | 'md' | 'lg' }
 
   return (
     <div
-      className={`${sizeClass} rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold flex items-center justify-center shrink-0 select-none`}
+      className={`${sizeClass} rounded-lg bg-[#FEF3C7]/60 border border-[#F4B400]/40 text-[#991B1B] font-semibold flex items-center justify-center shrink-0 select-none`}
       aria-hidden="true"
     >
-      {initials || <UserRound className="w-4 h-4 text-slate-500" />}
+      {initials || <UserRound className="w-4 h-4 text-[#991B1B]" />}
     </div>
   );
 };
@@ -47,7 +105,7 @@ export const StatusLabel: React.FC<{ status: string }> = ({ status }) => {
     case 'Tạm nghỉ':
     case 'Tạm dừng':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B45309] whitespace-nowrap">
           <Clock className="w-3.5 h-3.5 shrink-0" />
           <span>{status}</span>
         </span>
@@ -57,7 +115,7 @@ export const StatusLabel: React.FC<{ status: string }> = ({ status }) => {
     case 'Chưa nhận':
     case 'Ngừng sử dụng':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#991B1B] whitespace-nowrap">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
           <span>{status}</span>
         </span>
@@ -65,14 +123,14 @@ export const StatusLabel: React.FC<{ status: string }> = ({ status }) => {
     case 'Đã thanh lý':
     case 'Đã chốt sổ':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
           <XCircle className="w-3.5 h-3.5 shrink-0" />
           <span>{status}</span>
         </span>
       );
     default:
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
           <MinusCircle className="w-3.5 h-3.5 shrink-0" />
           <span>{status}</span>
         </span>

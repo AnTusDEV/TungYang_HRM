@@ -79,6 +79,32 @@ function classifyTaxStatus(
   return { code: 'active', label: 'Đang giảm trừ' };
 }
 
+function computeDependentReviewWarning(params: {
+  workStatus: string;
+  documentStatus: string | null | undefined;
+  relationship: string;
+  age: number | null;
+  isTax: boolean;
+  taxCode: 'active' | 'pending' | 'ended';
+  taxEnd: string | null;
+}): string {
+  if (params.workStatus === 'Nghỉ việc') return 'CNV đã nghỉ việc';
+  const doc = (params.documentStatus || '').trim();
+  if (doc && doc !== 'Đủ hồ sơ') return doc;
+  if (params.isTax) {
+    if (params.taxCode === 'ended') return 'Hết hạn giảm trừ';
+    if (params.taxEnd) {
+      const days = daysBetweenToday(params.taxEnd);
+      if (days !== null && days >= 0 && days <= 30) return 'Sắp hết hạn giảm trừ';
+    }
+  }
+  const relLower = params.relationship.toLowerCase();
+  if (relLower.includes('dưới 18') && params.age !== null && params.age >= 18) {
+    return 'Đã đủ/quá 18 tuổi';
+  }
+  return 'Hợp lệ';
+}
+
 interface RawEmployeeRow {
   id: number;
   employee_code: string;
@@ -158,14 +184,17 @@ interface RawDependentRow {
   position_name: string;
   work_status: string;
   hire_date: string;
-  dependent_name: string;
+  full_name: string;
   relationship: string;
-  dependent_dob: string | null;
-  dependent_phone: string | null;
-  dependent_address: string | null;
+  date_of_birth: string | null;
+  id_card_number?: string | null;
+  tax_code?: string | null;
+  phone: string | null;
+  address: string | null;
   is_tax_dependent: boolean | number;
   tax_deduction_start: string | null;
   tax_deduction_end: string | null;
+  document_status?: string | null;
   notes: string | null;
 }
 
@@ -462,7 +491,7 @@ async function describeAppliedFilters(
       ended: 'Đã kết thúc giảm trừ',
       none: 'Không đăng ký giảm trừ',
     };
-    items.push(`Giảm trừ NPT: ${map[filters.taxDependentStatus] || filters.taxDependentStatus}`);
+    items.push(`Giảm trừ người phụ thuộc: ${map[filters.taxDependentStatus] || filters.taxDependentStatus}`);
   }
   return items;
 }
@@ -909,12 +938,9 @@ export async function buildFullReportData(options: {
   // -------------------------------------------------------------------------
   if (def.group === 'dependent') {
     const depSql = `
-      SELECT dep.id, dep.employee_id, e.employee_code, e.full_name AS employee_name, e.gender, e.date_of_birth AS emp_dob,
+      SELECT dep.*, e.employee_code, e.full_name AS employee_name, e.gender, e.date_of_birth AS emp_dob,
              e.department_id, d.name AS department_name, e.work_unit_id, w.name AS work_unit_name,
-             e.position_id, p.name AS position_name, e.work_status, e.hire_date,
-             dep.full_name AS dependent_name, dep.relationship, dep.date_of_birth AS dependent_dob,
-             dep.phone AS dependent_phone, dep.address AS dependent_address,
-             dep.is_tax_dependent, dep.tax_deduction_start, dep.tax_deduction_end, dep.notes
+             e.position_id, p.name AS position_name, e.work_status, e.hire_date
       FROM ${prefix}employee_dependents dep
       INNER JOIN ${prefix}employees e ON e.id = dep.employee_id
       INNER JOIN ${prefix}departments d ON d.id = e.department_id
@@ -927,8 +953,26 @@ export async function buildFullReportData(options: {
     let deps = res.rows.map((r) => {
       const isTax = Boolean(r.is_tax_dependent);
       const tax = classifyTaxStatus(isTax, r.tax_deduction_start, r.tax_deduction_end, today);
+      const depAge = calculateAge(r.date_of_birth);
+      const docStatus = (r.document_status || '').trim() || 'Đủ hồ sơ';
+      const reviewWarning = computeDependentReviewWarning({
+        workStatus: r.work_status,
+        documentStatus: docStatus,
+        relationship: r.relationship,
+        age: depAge,
+        isTax,
+        taxCode: tax.code,
+        taxEnd: r.tax_deduction_end,
+      });
       return {
         ...r,
+        dependent_name: r.full_name,
+        dependent_dob: r.date_of_birth,
+        dependent_phone: r.phone,
+        dependent_address: r.address,
+        dependent_age: depAge,
+        docStatus,
+        reviewWarning,
         isTax,
         taxCode: tax.code,
         taxLabel: tax.label,
@@ -978,7 +1022,8 @@ export async function buildFullReportData(options: {
       });
     }
 
-    const mapped = deps.map((d) => ({
+    const mapped = deps.map((d, idx) => ({
+      stt: idx + 1,
       employee_code: d.employee_code,
       employee_name: d.employee_name,
       department_name: d.department_name,
@@ -988,8 +1033,13 @@ export async function buildFullReportData(options: {
       dependent_name: d.dependent_name,
       relationship: d.relationship,
       dependent_dob: allowSensitive ? d.dependent_dob || '' : '',
+      dependent_age: allowSensitive ? d.dependent_age : null,
+      dependent_id_card: allowSensitive ? d.id_card_number || '' : '',
+      dependent_tax_code: allowSensitive ? d.tax_code || '' : '',
       dependent_phone: allowSensitive ? d.dependent_phone || '' : '',
       dependent_address: allowSensitive ? d.dependent_address || '' : '',
+      document_status: d.docStatus,
+      review_warning: d.reviewWarning,
       is_tax_dependent_label: d.isTax ? 'Có' : 'Không',
       tax_status_label: d.taxLabel,
       tax_deduction_start: d.tax_deduction_start || '',
@@ -1000,8 +1050,8 @@ export async function buildFullReportData(options: {
     let summaryTitle = 'Thống kê người phụ thuộc theo phòng ban';
     let summaryColumns: { key: string; label: string; format?: ReportColumnFormat }[] = [
       { key: 'department_name', label: 'Phòng ban' },
-      { key: 'emp_count', label: 'Số NV có NPT', format: 'number' },
-      { key: 'total_deps', label: 'Tổng số NPT', format: 'number' },
+      { key: 'emp_count', label: 'Số NV có người phụ thuộc', format: 'number' },
+      { key: 'total_deps', label: 'Tổng người phụ thuộc', format: 'number' },
       { key: 'active_tax', label: 'Đang giảm trừ', format: 'number' },
       { key: 'pending_tax', label: 'Chờ đăng ký', format: 'number' },
       { key: 'ended_tax', label: 'Đã kết thúc', format: 'number' },
@@ -1014,7 +1064,7 @@ export async function buildFullReportData(options: {
         { key: 'employee_code', label: 'Mã NV' },
         { key: 'employee_name', label: 'Họ tên nhân viên' },
         { key: 'department_name', label: 'Phòng ban' },
-        { key: 'total_deps', label: 'Tổng người thân', format: 'number' },
+        { key: 'total_deps', label: 'Tổng người phụ thuộc', format: 'number' },
         { key: 'active_tax', label: 'Đang giảm trừ', format: 'number' },
         { key: 'pending_tax', label: 'Chờ đăng ký', format: 'number' },
       ];
@@ -1580,14 +1630,14 @@ function populateStyledWorksheet(
   ws.getCell('A1').value = 'CÔNG TY TUNGYANG — HỆ THỐNG QUẢN LÝ NHÂN SỰ (HRM)';
   ws.mergeCells(`A1:${lastColLetter}1`);
   ws.getRow(1).height = 24;
-  ws.getCell('A1').font = { bold: true, size: 12, color: { argb: 'FF1E3A8A' } };
+  ws.getCell('A1').font = { name: 'Times New Roman', bold: true, size: 12, color: { argb: 'FF1E3A8A' } };
   ws.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left' };
 
   // Row 2: Report Title
   ws.getCell('A2').value = `${options.reportTitle.toUpperCase()} — ${options.sheetHeading}`;
   ws.mergeCells(`A2:${lastColLetter}2`);
   ws.getRow(2).height = 24;
-  ws.getCell('A2').font = { bold: true, size: 14, color: { argb: 'FF0F172A' } };
+  ws.getCell('A2').font = { name: 'Times New Roman', bold: true, size: 14, color: { argb: 'FF0F172A' } };
   ws.getCell('A2').alignment = { vertical: 'middle', horizontal: 'left' };
 
   // Row 3: Metadata (date, period, total records)
@@ -1596,13 +1646,13 @@ function populateStyledWorksheet(
     `Ngày lập báo cáo: ${nowStr}   |   Người lập: ${options.generatedBy}   |   Khoảng thời gian: ${options.periodLabel}   |   Tổng số bản ghi: ${options.totalCount}`;
   ws.mergeCells(`A3:${lastColLetter}3`);
   ws.getRow(3).height = 18;
-  ws.getCell('A3').font = { italic: true, size: 10, color: { argb: 'FF475569' } };
+  ws.getCell('A3').font = { name: 'Times New Roman', italic: true, size: 10, color: { argb: 'FF475569' } };
 
   // Row 4: Applied Filters
   ws.getCell('A4').value = `Điều kiện lọc: ${options.filtersLabel}`;
   ws.mergeCells(`A4:${lastColLetter}4`);
   ws.getRow(4).height = 18;
-  ws.getCell('A4').font = { size: 10, color: { argb: 'FF334155' } };
+  ws.getCell('A4').font = { name: 'Times New Roman', size: 10, color: { argb: 'FF334155' } };
 
   // Row 5: Blank spacer
   ws.getRow(5).height = 8;
@@ -1613,7 +1663,7 @@ function populateStyledWorksheet(
   options.columns.forEach((col, idx) => {
     const cell = headerRow.getCell(idx + 1);
     cell.value = col.label;
-    cell.font = { bold: true, size: 10.5, color: { argb: 'FF0F172A' } };
+    cell.font = { name: 'Times New Roman', bold: true, size: 10.5, color: { argb: 'FF0F172A' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
     cell.border = {
       top: { style: 'thin', color: { argb: 'FF94A3B8' } },
@@ -1661,7 +1711,7 @@ function populateStyledWorksheet(
         maxWidths[colIdx] = Math.max(maxWidths[colIdx], txt.length + 3);
       }
 
-      cell.font = { size: 10, color: { argb: 'FF1E293B' } };
+      cell.font = { name: 'Times New Roman', size: 10, color: { argb: 'FF1E293B' } };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
         bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },

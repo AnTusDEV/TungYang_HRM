@@ -507,6 +507,7 @@ export async function queryEmployees(filters: {
     full_name: 'e.full_name',
     date_of_birth: 'e.date_of_birth',
     department_name: 'd.name',
+    work_unit_name: 'w.name',
     hire_date: 'e.hire_date',
     work_status: 'e.work_status',
   };

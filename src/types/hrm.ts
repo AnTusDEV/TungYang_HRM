@@ -146,11 +146,14 @@ export interface EmployeeDependent {
   full_name: string;
   relationship: string;
   date_of_birth: string | null;
+  id_card_number: string | null;
+  tax_code: string | null;
   phone: string | null;
   address: string | null;
   is_tax_dependent: boolean;
   tax_deduction_start: string | null;
   tax_deduction_end: string | null;
+  document_status: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

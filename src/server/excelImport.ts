@@ -394,7 +394,7 @@ export async function buildEmployeeImportTemplateBuffer(): Promise<Buffer> {
   const headerRow = ws.getRow(1);
   headerRow.height = 30;
   headerRow.eachCell((cell) => {
-    cell.font = { bold: true, color: { argb: 'FF0F172A' }, size: 11 };
+    cell.font = { name: 'Times New Roman', bold: true, color: { argb: 'FF0F172A' }, size: 11 };
     cell.fill = {
       type: 'pattern',
       pattern: 'solid',
@@ -410,9 +410,14 @@ export async function buildEmployeeImportTemplateBuffer(): Promise<Buffer> {
   });
 
   templateCols.forEach((col, index) => {
+    const column = ws.getColumn(index + 1);
+    column.font = { name: 'Times New Roman', size: 11 };
     if (col.isText) {
-      ws.getColumn(index + 1).numFmt = '@';
+      column.numFmt = '@';
     }
+  });
+  headerRow.eachCell((cell) => {
+    cell.font = { name: 'Times New Roman', bold: true, color: { argb: 'FF0F172A' }, size: 11 };
   });
 
   const guide = wb.addWorksheet('HuongDan_DanhMuc');
@@ -420,7 +425,7 @@ export async function buildEmployeeImportTemplateBuffer(): Promise<Buffer> {
     { header: 'Mục hướng dẫn', key: 'col1', width: 34 },
     { header: 'Quy ước & Danh mục hệ thống', key: 'col2', width: 58 },
   ];
-  guide.getRow(1).font = { bold: true };
+  guide.getRow(1).font = { name: 'Times New Roman', bold: true, size: 11 };
 
   const instructions: [string, string][] = [
     ['1. Cột bắt buộc', 'MÃ NV, Họ tên, Phòng, Giới tính, Ngày sinh, Số CMTND, Số điện thoại, Thời gian vào (hoặc Ngày/Tháng/Năm vào).'],
@@ -439,7 +444,10 @@ export async function buildEmployeeImportTemplateBuffer(): Promise<Buffer> {
     ...activePositions.map((p): [string, string] => [p.code, p.name]),
   ];
 
-  instructions.forEach(([c1, c2]) => guide.addRow({ col1: c1, col2: c2 }));
+  instructions.forEach(([c1, c2]) => {
+    const row = guide.addRow({ col1: c1, col2: c2 });
+    row.font = { name: 'Times New Roman', size: 11 };
+  });
 
   const out = await wb.xlsx.writeBuffer();
   return Buffer.from(out);

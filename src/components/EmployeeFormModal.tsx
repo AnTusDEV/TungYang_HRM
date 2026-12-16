@@ -1,5 +1,23 @@
 import React, { useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
 import { apiFetch } from '../lib/api.ts';
 import type { Department, Position, WorkUnit } from '../types/hrm.ts';
 
@@ -22,7 +40,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   onCreated,
   onNotify,
 }) => {
-  const activeDepts = useMemo(() => departments.filter((d) => d.is_active), [departments]);
+  const activeUnits = useMemo(() => workUnits.filter((w) => w.is_active), [workUnits]);
   const activePositions = useMemo(() => positions.filter((p) => p.is_active), [positions]);
 
   const [employeeCode, setEmployeeCode] = useState('');
@@ -35,8 +53,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const [permanentAddress, setPermanentAddress] = useState('');
   const [currentAddress, setCurrentAddress] = useState('');
   const [hireDate, setHireDate] = useState(new Date().toISOString().slice(0, 10));
-  const [departmentId, setDepartmentId] = useState<number>(activeDepts[0]?.id || 0);
-  const [workUnitId, setWorkUnitId] = useState<number>(0);
+  const [workUnitId, setWorkUnitId] = useState<number>(activeUnits[0]?.id || 0);
   const [positionId, setPositionId] = useState<number>(activePositions[0]?.id || 0);
   const [jobPosition, setJobPosition] = useState('');
   const [employeeType, setEmployeeType] = useState('Thử việc');
@@ -44,17 +61,13 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const [probationEndDate, setProbationEndDate] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const filteredUnits = useMemo(() => {
-    const dId = departmentId || activeDepts[0]?.id;
-    return workUnits.filter((w) => w.is_active && w.department_id === dId);
-  }, [workUnits, departmentId, activeDepts]);
-
-  if (!open) return null;
-
-  const selectedDeptId = departmentId || activeDepts[0]?.id || 0;
-  const selectedUnitId =
-    filteredUnits.some((u) => u.id === workUnitId) ? workUnitId : filteredUnits[0]?.id || 0;
-  const selectedPosId = positionId || activePositions[0]?.id || 0;
+  const selectedUnit =
+    activeUnits.find((u) => u.id === workUnitId) || activeUnits[0];
+  const selectedUnitId = selectedUnit?.id || 0;
+  const selectedDeptId = selectedUnit?.department_id || departments.find((d) => d.is_active)?.id || 0;
+  const selectedPos =
+    activePositions.find((p) => p.id === positionId) || activePositions[0];
+  const selectedPosId = selectedPos?.id || 0;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -92,263 +105,245 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 shadow-xl my-8">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Thêm hồ sơ nhân viên mới</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Hệ thống tự động khởi tạo danh mục theo dõi 8 loại hồ sơ giấy khi lưu
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
-            aria-label="Đóng"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !saving) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto p-6">
+        <DialogHeader className="pb-4 border-b border-border">
+          <DialogTitle className="text-lg font-semibold">Thêm hồ sơ nhân viên mới</DialogTitle>
+          <DialogDescription>
+            Hệ thống tự động khởi tạo danh mục theo dõi 8 loại hồ sơ giấy khi lưu
+          </DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Mã nhân viên *
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-code" className="text-xs">Mã nhân viên *</Label>
+              <Input
+                id="emp-code"
                 type="text"
                 required
                 value={employeeCode}
                 onChange={(e) => setEmployeeCode(e.target.value)}
                 placeholder="TY-0025"
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="h-9 font-mono"
               />
             </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 mb-1">Họ và tên *</label>
-              <input
+            <div className="sm:col-span-2 space-y-1.5">
+              <Label htmlFor="emp-name" className="text-xs">Họ và tên *</Label>
+              <Input
+                id="emp-name"
                 type="text"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Nguyễn Văn A"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="h-9"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Giới tính *</label>
-              <select
+            <div className="space-y-1.5">
+              <Label className="text-xs">Giới tính *</Label>
+              <Select
                 value={gender}
-                onChange={(e) => setGender(e.target.value as 'Nam' | 'Nữ' | 'Khác')}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                onValueChange={(v) => v && setGender(v as 'Nam' | 'Nữ' | 'Khác')}
               >
-                <option value="Nam">Nam</option>
-                <option value="Nữ">Nữ</option>
-                <option value="Khác">Khác</option>
-              </select>
+                <SelectTrigger className="w-full h-9 bg-background">
+                  <SelectValue>{gender}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Nam">Nam</SelectItem>
+                  <SelectItem value="Nữ">Nữ</SelectItem>
+                  <SelectItem value="Khác">Khác</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Ngày sinh *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-dob" className="text-xs">Ngày sinh *</Label>
+              <Input
+                id="emp-dob"
                 type="date"
                 required
                 value={dateOfBirth}
                 onChange={(e) => setDateOfBirth(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="h-9 font-mono"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Số CCCD *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-cccd" className="text-xs">Số CCCD *</Label>
+              <Input
+                id="emp-cccd"
                 type="text"
                 required
                 value={idCardNumber}
                 onChange={(e) => setIdCardNumber(e.target.value)}
                 placeholder="027095001234"
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="h-9 font-mono"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Số điện thoại *
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-phone" className="text-xs">Số điện thoại *</Label>
+              <Input
+                id="emp-phone"
                 type="text"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="0912345678"
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="h-9 font-mono"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Email</label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-email" className="text-xs">Email</Label>
+              <Input
+                id="emp-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nhanvien@tungyang.vn"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="h-9"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Địa chỉ thường trú
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-perm-addr" className="text-xs">Địa chỉ thường trú</Label>
+              <Input
+                id="emp-perm-addr"
                 type="text"
                 value={permanentAddress}
                 onChange={(e) => setPermanentAddress(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="h-9"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Địa chỉ hiện tại
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-curr-addr" className="text-xs">Địa chỉ hiện tại</Label>
+              <Input
+                id="emp-curr-addr"
                 type="text"
                 value={currentAddress}
                 onChange={(e) => setCurrentAddress(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="h-9"
               />
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Phòng ban *</label>
-              <select
-                value={selectedDeptId}
-                onChange={(e) => {
-                  const nextDept = Number(e.target.value);
-                  setDepartmentId(nextDept);
-                  const firstUnit = workUnits.find((w) => w.is_active && w.department_id === nextDept);
-                  setWorkUnitId(firstUnit?.id || 0);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+          <Separator />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Bộ phận *</Label>
+              <Select
+                value={String(selectedUnitId)}
+                onValueChange={(v) => v && setWorkUnitId(Number(v))}
               >
-                {activeDepts.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full h-9 bg-background">
+                  <SelectValue>{selectedUnit?.name || 'Chọn bộ phận'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {activeUnits.map((u) => (
+                    <SelectItem key={u.id} value={String(u.id)}>
+                      {u.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Bộ phận *</label>
-              <select
-                value={selectedUnitId}
-                onChange={(e) => setWorkUnitId(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            <div className="space-y-1.5">
+              <Label className="text-xs">Chức vụ *</Label>
+              <Select
+                value={String(selectedPosId)}
+                onValueChange={(v) => v && setPositionId(Number(v))}
               >
-                {filteredUnits.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Chức vụ *</label>
-              <select
-                value={selectedPosId}
-                onChange={(e) => setPositionId(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                {activePositions.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full h-9 bg-background">
+                  <SelectValue>{selectedPos?.name || 'Chọn chức vụ'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {activePositions.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Vị trí công việc
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-job-pos" className="text-xs">Vị trí công việc</Label>
+              <Input
+                id="emp-job-pos"
                 type="text"
                 value={jobPosition}
                 onChange={(e) => setJobPosition(e.target.value)}
                 placeholder="Công nhân vận hành"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="h-9"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Ngày vào làm *
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-hire" className="text-xs">Ngày vào làm *</Label>
+              <Input
+                id="emp-hire"
                 type="date"
                 required
                 value={hireDate}
                 onChange={(e) => setHireDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="h-9 font-mono"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Trạng thái làm việc *
-              </label>
-              <select
+            <div className="space-y-1.5">
+              <Label className="text-xs">Trạng thái làm việc *</Label>
+              <Select
                 value={workStatus}
-                onChange={(e) => {
-                  setWorkStatus(e.target.value);
-                  setEmployeeType(e.target.value === 'Thử việc' ? 'Thử việc' : 'Chính thức');
+                onValueChange={(val) => {
+                  if (!val) return;
+                  setWorkStatus(val);
+                  setEmployeeType(val === 'Thử việc' ? 'Thử việc' : 'Chính thức');
                 }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
-                <option value="Đang làm việc">Đang làm việc</option>
-                <option value="Thử việc">Thử việc</option>
-                <option value="Tạm nghỉ">Tạm nghỉ</option>
-              </select>
+                <SelectTrigger className="w-full h-9 bg-background">
+                  <SelectValue>{workStatus}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Đang làm việc">Đang làm việc</SelectItem>
+                  <SelectItem value="Thử việc">Thử việc</SelectItem>
+                  <SelectItem value="Tạm nghỉ">Tạm nghỉ</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Hết hạn thử việc
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-probation" className="text-xs">Hết hạn thử việc</Label>
+              <Input
+                id="emp-probation"
                 type="date"
                 value={probationEndDate}
                 onChange={(e) => setProbationEndDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="h-9 font-mono"
               />
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-            >
+          <DialogFooter className="-mx-6 -mb-6 px-6 py-4 mt-2">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg disabled:opacity-60"
-            >
+            </Button>
+            <Button type="submit" disabled={saving}>
               {saving ? 'Đang lưu...' : 'Lưu hồ sơ nhân viên'}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

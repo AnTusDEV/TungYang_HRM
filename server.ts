@@ -24,7 +24,6 @@ import {
   getEmployeeDetail,
   getEmployeeSubResources,
   getUserById,
-  isSystemInitialized,
   listAuditLogs,
   listUsers,
   queryEmployees,
@@ -86,83 +85,18 @@ function getScopeDeptId(user: AuthUser): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// AUTH & BOOTSTRAP ROUTES
+// AUTH ROUTES
 // ---------------------------------------------------------------------------
 app.get('/api/auth/status', async (_req, res) => {
   try {
-    const initialized = await isSystemInitialized();
     const adminPasscodeEnabled = Boolean(process.env['ADMIN_PASSCODE']?.trim());
     res.json({
-      initialized,
       adminPasscodeEnabled,
       dbInfo: getDbConnectionInfo(),
     });
   } catch (err) {
     console.error('Auth status check failed:', err);
     res.status(500).json({ error: 'Không thể kiểm tra trạng thái hệ thống.' });
-  }
-});
-
-app.post('/api/auth/bootstrap', async (req, res) => {
-  try {
-    const initialized = await isSystemInitialized();
-    if (initialized) {
-      res.status(403).json({ error: 'Hệ thống đã có tài khoản quản trị.' });
-      return;
-    }
-
-    const { username, full_name, email, password } = req.body as {
-      username?: string;
-      full_name?: string;
-      email?: string;
-      password?: string;
-    };
-
-    if (!username || username.trim().length < 3) {
-      res.status(400).json({ error: 'Tên đăng nhập tối thiểu 3 ký tự.' });
-      return;
-    }
-    if (!full_name || full_name.trim().length < 2) {
-      res.status(400).json({ error: 'Vui lòng nhập họ và tên.' });
-      return;
-    }
-    if (!email || !isValidEmail(email)) {
-      res.status(400).json({ error: 'Email không hợp lệ.' });
-      return;
-    }
-    if (!password || password.length < 6) {
-      res.status(400).json({ error: 'Mật khẩu tối thiểu 6 ký tự.' });
-      return;
-    }
-
-    const newId = await createUserAccount({
-      username,
-      full_name,
-      email,
-      password,
-      role: 'admin',
-      department_id: null,
-      can_view_sensitive: true,
-    });
-
-    const user = await getUserById(newId);
-    if (!user) throw new Error('User creation failed');
-    const token = signSessionToken(user.id, user.role);
-
-    await writeAuditLog({
-      actor_user_id: user.id,
-      actor_name: user.full_name,
-      actor_role: user.role,
-      action: 'BOOTSTRAP_ADMIN',
-      entity_table: 'users',
-      entity_id: user.id,
-      summary: `Khởi tạo tài khoản quản trị đầu tiên (${user.username})`,
-    });
-
-    res.status(201).json({ token, user });
-  } catch (err) {
-    console.error('Bootstrap error:', err);
-    res.status(500).json({ error: 'Không thể khởi tạo tài khoản quản trị.' });
   }
 });
 
@@ -580,8 +514,11 @@ app.get('/api/employees/export', requireAuth, async (req: AuthRequest, res) => {
       { header: 'Loại hợp đồng', key: 'contract_type', width: 24 },
       { header: 'Trạng thái', key: 'work_status', width: 16 },
     ];
-    ws.getRow(1).font = { bold: true };
-    result.items.forEach((item) => ws.addRow(item));
+    ws.getRow(1).font = { name: 'Times New Roman', bold: true, size: 11 };
+    result.items.forEach((item) => {
+      const row = ws.addRow(item);
+      row.font = { name: 'Times New Roman', size: 11 };
+    });
 
     const buffer = await wb.xlsx.writeBuffer();
     await writeAuditLog({
@@ -1096,7 +1033,7 @@ app.put('/api/insurances/:insuranceId', requireAuth, async (req: AuthRequest, re
 app.post('/api/employees/:id/dependents', requireAuth, async (req: AuthRequest, res) => {
   const user = req.authUser!;
   if (!canWriteEmployees(user)) {
-    res.status(403).json({ error: 'Không có quyền cập nhật người thân.' });
+    res.status(403).json({ error: 'Không có quyền cập nhật người phụ thuộc.' });
     return;
   }
   try {
@@ -1105,11 +1042,14 @@ app.post('/api/employees/:id/dependents', requireAuth, async (req: AuthRequest, 
       full_name,
       relationship,
       date_of_birth,
+      id_card_number,
+      tax_code,
       phone,
       address,
       is_tax_dependent,
       tax_deduction_start,
       tax_deduction_end,
+      document_status,
       notes,
     } = req.body as Record<string, unknown>;
     if (!full_name || !relationship) {
@@ -1123,11 +1063,14 @@ app.post('/api/employees/:id/dependents', requireAuth, async (req: AuthRequest, 
         'full_name',
         'relationship',
         'date_of_birth',
+        'id_card_number',
+        'tax_code',
         'phone',
         'address',
         'is_tax_dependent',
         'tax_deduction_start',
         'tax_deduction_end',
+        'document_status',
         'notes',
         'created_by',
         'updated_by',
@@ -1137,12 +1080,15 @@ app.post('/api/employees/:id/dependents', requireAuth, async (req: AuthRequest, 
         { name: 'full_name', value: String(full_name).trim() },
         { name: 'relationship', value: String(relationship).trim() },
         { name: 'date_of_birth', value: date_of_birth ? String(date_of_birth) : null },
-        { name: 'phone', value: phone ? String(phone) : null },
-        { name: 'address', value: address ? String(address) : null },
+        { name: 'id_card_number', value: id_card_number ? String(id_card_number).trim() : null },
+        { name: 'tax_code', value: tax_code ? String(tax_code).trim() : null },
+        { name: 'phone', value: phone ? String(phone).trim() : null },
+        { name: 'address', value: address ? String(address).trim() : null },
         { name: 'is_tax_dependent', value: Boolean(is_tax_dependent) },
         { name: 'tax_deduction_start', value: tax_deduction_start ? String(tax_deduction_start) : null },
         { name: 'tax_deduction_end', value: tax_deduction_end ? String(tax_deduction_end) : null },
-        { name: 'notes', value: notes ? String(notes) : null },
+        { name: 'document_status', value: document_status ? String(document_status).trim() : 'Đủ hồ sơ' },
+        { name: 'notes', value: notes ? String(notes).trim() : null },
         { name: 'created_by', value: user.full_name },
         { name: 'updated_by', value: user.full_name },
       ],
@@ -1155,12 +1101,91 @@ app.post('/api/employees/:id/dependents', requireAuth, async (req: AuthRequest, 
       entity_table: 'employee_dependents',
       entity_id: id,
       employee_id: empId,
-      summary: `Thêm người thân / người phụ thuộc cho nhân viên #${empId}`,
+      summary: `Thêm người phụ thuộc giảm trừ gia cảnh cho nhân viên #${empId}`,
     });
     res.status(201).json({ id });
   } catch (err) {
     console.error('Create dependent error:', err);
-    res.status(500).json({ error: 'Không thể thêm người thân.' });
+    res.status(500).json({ error: 'Không thể thêm người phụ thuộc.' });
+  }
+});
+
+app.put('/api/dependents/:dependentId', requireAuth, async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  if (!canWriteEmployees(user)) {
+    res.status(403).json({ error: 'Không có quyền cập nhật người phụ thuộc.' });
+    return;
+  }
+  try {
+    const id = Number(req.params['dependentId']);
+    const {
+      full_name,
+      relationship,
+      date_of_birth,
+      id_card_number,
+      tax_code,
+      phone,
+      address,
+      is_tax_dependent,
+      tax_deduction_start,
+      tax_deduction_end,
+      document_status,
+      notes,
+    } = req.body as Record<string, unknown>;
+    if (!full_name || !relationship) {
+      res.status(400).json({ error: 'Họ tên và mối quan hệ là bắt buộc.' });
+      return;
+    }
+    const engine = getDbEngine();
+    const table = engine === 'mssql' ? 'dbo.employee_dependents' : 'employee_dependents';
+    const nowExpr = engine === 'mssql' ? 'SYSUTCDATETIME()' : "datetime('now')";
+    await dbQuery(
+      `UPDATE ${table}
+       SET full_name = @full_name,
+           relationship = @relationship,
+           date_of_birth = @date_of_birth,
+           id_card_number = @id_card_number,
+           tax_code = @tax_code,
+           phone = @phone,
+           address = @address,
+           is_tax_dependent = @is_tax_dependent,
+           tax_deduction_start = @tax_deduction_start,
+           tax_deduction_end = @tax_deduction_end,
+           document_status = @document_status,
+           notes = @notes,
+           updated_by = @updated_by,
+           updated_at = ${nowExpr}
+       WHERE id = @id;`,
+      [
+        { name: 'id', value: id },
+        { name: 'full_name', value: String(full_name).trim() },
+        { name: 'relationship', value: String(relationship).trim() },
+        { name: 'date_of_birth', value: date_of_birth ? String(date_of_birth) : null },
+        { name: 'id_card_number', value: id_card_number ? String(id_card_number).trim() : null },
+        { name: 'tax_code', value: tax_code ? String(tax_code).trim() : null },
+        { name: 'phone', value: phone ? String(phone).trim() : null },
+        { name: 'address', value: address ? String(address).trim() : null },
+        { name: 'is_tax_dependent', value: Boolean(is_tax_dependent) },
+        { name: 'tax_deduction_start', value: tax_deduction_start ? String(tax_deduction_start) : null },
+        { name: 'tax_deduction_end', value: tax_deduction_end ? String(tax_deduction_end) : null },
+        { name: 'document_status', value: document_status ? String(document_status).trim() : 'Đủ hồ sơ' },
+        { name: 'notes', value: notes ? String(notes).trim() : null },
+        { name: 'updated_by', value: user.full_name },
+      ],
+    );
+    await writeAuditLog({
+      actor_user_id: user.id,
+      actor_name: user.full_name,
+      actor_role: user.role,
+      action: 'UPDATE',
+      entity_table: 'employee_dependents',
+      entity_id: id,
+      summary: `Cập nhật thông tin người phụ thuộc #${id}`,
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Update dependent error:', err);
+    res.status(500).json({ error: 'Không thể cập nhật người phụ thuộc.' });
   }
 });
 
@@ -1182,12 +1207,12 @@ app.delete('/api/dependents/:dependentId', requireAuth, async (req: AuthRequest,
       action: 'DELETE',
       entity_table: 'employee_dependents',
       entity_id: id,
-      summary: `Xóa thông tin người thân #${id}`,
+      summary: `Xóa thông tin người phụ thuộc #${id}`,
     });
     res.json({ ok: true });
   } catch (err) {
     console.error('Delete dependent error:', err);
-    res.status(500).json({ error: 'Không thể xóa người thân.' });
+    res.status(500).json({ error: 'Không thể xóa người phụ thuộc.' });
   }
 });
 

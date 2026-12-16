@@ -29,6 +29,26 @@ import type {
   ReportPreviewResponse,
   WorkUnit,
 } from '../types/hrm.ts';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
 interface ReportsViewProps {
   currentUser: AuthUser;
@@ -39,13 +59,27 @@ interface ReportsViewProps {
 }
 
 const AGE_PRESETS = [
-  { key: '', label: 'Tất cả độ tuổi', min: null, max: null },
+  { key: '__all__', label: 'Tất cả độ tuổi', min: null, max: null },
   { key: 'under_25', label: 'Dưới 25 tuổi', min: 0, max: 24 },
   { key: '25_34', label: '25 – 34 tuổi', min: 25, max: 34 },
   { key: '35_44', label: '35 – 44 tuổi', min: 35, max: 44 },
   { key: '45_plus', label: 'Từ 45 tuổi trở lên', min: 45, max: 100 },
   { key: 'custom', label: 'Tùy chọn khoảng tuổi...', min: null, max: null },
 ];
+
+const TAX_DEPENDENT_LABELS: Record<string, string> = {
+  '': 'Tất cả trạng thái',
+  active: 'Đang đăng ký giảm trừ',
+  pending: 'Chờ đăng ký',
+  ended: 'Đã kết thúc giảm trừ',
+  none: 'Không đăng ký giảm trừ',
+};
+
+const HAS_DEP_LABELS: Record<string, string> = {
+  '': 'Tất cả',
+  yes: 'Có người phụ thuộc',
+  no: 'Không có người phụ thuộc',
+};
 
 function formatCellDisplay(val: unknown, format?: string): string {
   if (val === null || val === undefined || val === '') return '—';
@@ -65,7 +99,6 @@ function presetStorageKey(userId: number, groupKey: ReportGroupKey): string {
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   currentUser,
-  departments,
   workUnits,
   positions,
   onNotify,
@@ -75,12 +108,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     isDeptManager && currentUser.department_id ? String(currentUser.department_id) : '';
 
   const [activeGroup, setActiveGroup] = useState<ReportGroupKey>('hr');
+  const [groupSlideDir, setGroupSlideDir] = useState<'next' | 'prev'>('next');
   const [reportType, setReportType] = useState<string>('hr_all');
 
   // Filter state
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [departmentId, setDepartmentId] = useState(lockedDeptId);
+  const departmentId = lockedDeptId;
   const [workUnitId, setWorkUnitId] = useState('');
   const [positionId, setPositionId] = useState('');
   const [workStatus, setWorkStatus] = useState('');
@@ -159,7 +193,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const hasFilter = (key: ReportFilterKey) => reportDef.relevantFilters.includes(key);
 
-  // Load DB metadata (contract types, saved per-account presets, RBAC flags)
   useEffect(() => {
     let mounted = true;
     apiFetch<{
@@ -183,12 +216,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     };
   }, [currentUser.id]);
 
-  // Resolve initial/saved columns when reportType or presets change
   function applyPresetOrDefaultForReport(nextType: string, sensitiveFlag: boolean) {
     const def = getReportDefinition(nextType);
     const allowedSet = new Set(getColumnsForReport(nextType, sensitiveFlag).map((c) => c.key));
 
-    // Check server preset -> localStorage preset -> default columns
     let saved: string[] | null = serverPresets[def.group] || null;
     if (!saved) {
       try {
@@ -212,6 +243,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }
 
   function handleSelectGroup(groupKey: ReportGroupKey) {
+    const prevIdx = REPORT_GROUPS.findIndex((g) => g.key === activeGroup);
+    const nextIdx = REPORT_GROUPS.findIndex((g) => g.key === groupKey);
+    setGroupSlideDir(nextIdx >= prevIdx ? 'next' : 'prev');
     setActiveGroup(groupKey);
     const first = REPORT_DEFINITIONS.find((r) => r.group === groupKey);
     if (first) {
@@ -228,7 +262,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }
 
   function handleAgePresetChange(presetKey: string) {
-    setAgePreset(presetKey);
+    const normalized = presetKey === '__all__' ? '' : presetKey;
+    setAgePreset(normalized);
     const found = AGE_PRESETS.find((p) => p.key === presetKey);
     if (!found || presetKey === 'custom') return;
     setMinAge(found.min !== null ? String(found.min) : '');
@@ -239,7 +274,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   function resetFilters() {
     setFromDate('');
     setToDate('');
-    setDepartmentId(lockedDeptId);
     setWorkUnitId('');
     setPositionId('');
     setWorkStatus('');
@@ -279,11 +313,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   async function fetchPreview(targetPage = page) {
     if (selectedColumns.length === 0) {
-      setPreview((prev) =>
-        prev
-          ? { ...prev, columns: [], previewRows: [] }
-          : null,
-      );
+      setPreview((prev) => (prev ? { ...prev, columns: [], previewRows: [] } : null));
       setLoading(false);
       return;
     }
@@ -418,578 +448,614 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const totalPages = preview ? Math.max(1, Math.ceil(preview.totalCount / preview.pageSize)) : 1;
 
+  const workUnitLabel = workUnitId
+    ? filteredWorkUnits.find((u) => String(u.id) === workUnitId)?.name || 'Tất cả bộ phận'
+    : 'Tất cả bộ phận';
+  const positionLabel = positionId
+    ? positions.find((p) => String(p.id) === positionId)?.name || 'Tất cả chức vụ'
+    : 'Tất cả chức vụ';
+  const agePresetLabel =
+    AGE_PRESETS.find((p) => p.key === (agePreset || '__all__'))?.label || 'Tất cả độ tuổi';
+
   return (
     <div className="space-y-4">
       {/* 1. Nhóm báo cáo & Loại báo cáo */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Trung tâm Báo cáo & Xuất Excel TungYang HRM
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Truy vấn dữ liệu trực tiếp theo thời gian thực, hỗ trợ lọc đa điều kiện, chọn cột tùy biến và phân quyền bảo mật.
-            </p>
-          </div>
-
-          {canExport ? (
-            <button
-              type="button"
-              disabled={exporting || selectedColumns.length === 0}
-              onClick={handleExportExcel}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
-            >
-              <Download className="w-4 h-4" />
-              {exporting ? 'Đang tạo file Excel...' : 'Xuất báo cáo Excel (.xlsx)'}
-            </button>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg">
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              Tài khoản Chỉ xem không có quyền xuất file Excel
+      <Card>
+        <CardContent className="p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-stone-900">
+                Trung tâm Báo cáo &amp; Xuất Excel TungYang HRM
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Truy vấn dữ liệu trực tiếp theo thời gian thực, hỗ trợ lọc đa điều kiện, chọn cột tùy biến và phân quyền bảo mật.
+              </p>
             </div>
-          )}
-        </div>
 
-        {/* 6 Report Group Tabs */}
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-3">
-          {REPORT_GROUPS.map((grp) => {
-            const active = activeGroup === grp.key;
-            return (
-              <button
-                key={grp.key}
+            {canExport ? (
+              <Button
                 type="button"
-                onClick={() => handleSelectGroup(grp.key)}
-                className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-blue-700 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+                disabled={exporting || selectedColumns.length === 0}
+                onClick={handleExportExcel}
+                className="h-9 px-4 whitespace-nowrap"
               >
-                {grp.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Sub-report selector within group */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-5">
-            <label className="block text-xs font-medium text-slate-600 mb-1.5">
-              Chọn mẫu báo cáo trong nhóm ({reportsInGroup.length} mẫu)
-            </label>
-            <select
-              value={reportType}
-              onChange={(e) => handleSelectReportType(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm font-medium border border-slate-300 rounded-lg bg-white text-slate-900"
-            >
-              {reportsInGroup.map((rt) => (
-                <option key={rt.key} value={rt.key}>
-                  {rt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="lg:col-span-7 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-xs text-slate-600">
-            <div className="font-semibold text-slate-800">{reportDef.label}</div>
-            <p className="mt-0.5">{reportDef.description}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Bộ lọc kết hợp động theo loại báo cáo */}
-      <div
-        ref={filtersPanelRef}
-        className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <Filter className="w-4 h-4 text-blue-700" />
-            <span>Bộ lọc báo cáo kết hợp</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Đặt lại bộ lọc
-            </button>
-            <button
-              type="button"
-              onClick={() => void fetchPreview(1)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Làm mới xem trước
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
-          {hasFilter('dateRange') && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Từ ngày {reportDef.dateRangeLabel ? `(${reportDef.dateRangeLabel.split('(')[0].trim()})` : ''}
-                </label>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => {
-                    setFromDate(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-                />
+                <Download className="w-4 h-4" />
+                {exporting ? 'Đang tạo file Excel...' : 'Xuất báo cáo Excel (.xlsx)'}
+              </Button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-amber-900 bg-[#FEF3C7] border border-[#F4B400]/50 rounded-lg">
+                <ShieldAlert className="w-4 h-4 shrink-0 text-[#B45309]" />
+                Tài khoản Chỉ xem không có quyền xuất file Excel
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Đến ngày</label>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => {
-                    setToDate(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-                />
-              </div>
-            </>
-          )}
-
-          {hasFilter('department') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Phòng ban</label>
-              <select
-                value={departmentId}
-                disabled={isDeptManager}
-                onChange={(e) => {
-                  setDepartmentId(e.target.value);
-                  setWorkUnitId('');
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
-              >
-                <option value="">Tất cả phòng ban</option>
-                {departments
-                  .filter((d) => d.is_active)
-                  .map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-              </select>
-            </div>
-          )}
-
-          {hasFilter('workUnit') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Bộ phận</label>
-              <select
-                value={workUnitId}
-                onChange={(e) => {
-                  setWorkUnitId(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả bộ phận</option>
-                {filteredWorkUnits.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {hasFilter('position') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Chức vụ</label>
-              <select
-                value={positionId}
-                onChange={(e) => {
-                  setPositionId(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả chức vụ</option>
-                {positions
-                  .filter((p) => p.is_active)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
-            </div>
-          )}
-
-          {hasFilter('workStatus') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Trạng thái làm việc
-              </label>
-              <select
-                value={workStatus}
-                onChange={(e) => {
-                  setWorkStatus(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="Đang làm việc">Đang làm việc</option>
-                <option value="Thử việc">Thử việc</option>
-                <option value="Tạm nghỉ">Tạm nghỉ</option>
-                <option value="Nghỉ việc">Nghỉ việc</option>
-              </select>
-            </div>
-          )}
-
-          {hasFilter('gender') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Giới tính</label>
-              <select
-                value={gender}
-                onChange={(e) => {
-                  setGender(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả</option>
-                <option value="Nam">Nam</option>
-                <option value="Nữ">Nữ</option>
-                <option value="Khác">Khác</option>
-              </select>
-            </div>
-          )}
-
-          {hasFilter('age') && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Độ tuổi</label>
-                <select
-                  value={agePreset}
-                  onChange={(e) => handleAgePresetChange(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                >
-                  {AGE_PRESETS.map((ap) => (
-                    <option key={ap.key} value={ap.key}>
-                      {ap.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {agePreset === 'custom' && (
-                <div className="flex gap-2">
-                  <div className="flex-1">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">Từ tuổi</label>
-                    <input
-                      type="number"
-                      min={15}
-                      max={90}
-                      value={minAge}
-                      onChange={(e) => {
-                        setMinAge(e.target.value);
-                        setPage(1);
-                      }}
-                      placeholder="18"
-                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">Đến tuổi</label>
-                    <input
-                      type="number"
-                      min={15}
-                      max={90}
-                      value={maxAge}
-                      onChange={(e) => {
-                        setMaxAge(e.target.value);
-                        setPage(1);
-                      }}
-                      placeholder="60"
-                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {hasFilter('hireDate') && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Ngày vào làm (Từ)
-                </label>
-                <input
-                  type="date"
-                  value={hireFromDate}
-                  onChange={(e) => {
-                    setHireFromDate(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Ngày vào làm (Đến)
-                </label>
-                <input
-                  type="date"
-                  value={hireToDate}
-                  onChange={(e) => {
-                    setHireToDate(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
-                />
-              </div>
-            </>
-          )}
-
-          {hasFilter('contractType') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Loại hợp đồng</label>
-              <select
-                value={contractType}
-                onChange={(e) => {
-                  setContractType(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả loại hợp đồng</option>
-                {contractTypes.map((ct) => (
-                  <option key={ct} value={ct}>
-                    {ct}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {hasFilter('docStatus') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Trạng thái hồ sơ giấy
-              </label>
-              <select
-                value={docStatus}
-                onChange={(e) => {
-                  setDocStatus(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả tình trạng</option>
-                <option value="Chưa nhận">Chưa nhận</option>
-                <option value="Đã nhận">Đã nhận</option>
-                <option value="Cần bổ sung">Cần bổ sung</option>
-                <option value="Không áp dụng">Không áp dụng</option>
-              </select>
-            </div>
-          )}
-
-          {hasFilter('hasDependents') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Người phụ thuộc (NPT)
-              </label>
-              <select
-                value={hasDependents}
-                onChange={(e) => {
-                  setHasDependents(e.target.value as '' | 'yes' | 'no');
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả</option>
-                <option value="yes">Có người phụ thuộc</option>
-                <option value="no">Không có người phụ thuộc</option>
-              </select>
-            </div>
-          )}
-
-          {hasFilter('taxDependentStatus') && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Trạng thái đăng ký giảm trừ
-              </label>
-              <select
-                value={taxDependentStatus}
-                onChange={(e) => {
-                  setTaxDependentStatus(
-                    e.target.value as '' | 'active' | 'pending' | 'ended' | 'none',
-                  );
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="active">Đang đăng ký giảm trừ</option>
-                <option value="pending">Chờ đăng ký</option>
-                <option value="ended">Đã kết thúc giảm trừ</option>
-                <option value="none">Không đăng ký giảm trừ</option>
-              </select>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 3. Chọn cột dữ liệu xuất */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setShowColumnPicker((v) => !v)}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"
-          >
-            <Columns3 className="w-4 h-4 text-blue-700" />
-            <span>
-              Chọn cột dữ liệu xuất ({selectedColumns.length}/{availableColumns.length} cột)
-            </span>
-          </button>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={selectAllColumns}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-            >
-              Chọn tất cả
-            </button>
-            <button
-              type="button"
-              onClick={clearAllColumns}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-            >
-              Bỏ chọn tất cả
-            </button>
-            <button
-              type="button"
-              onClick={restoreDefaultColumns}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
-            >
-              Khôi phục mặc định
-            </button>
-            <button
-              type="button"
-              disabled={savingPreset}
-              onClick={saveColumnPreset}
-              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 disabled:opacity-50"
-            >
-              <BookmarkCheck className="w-3.5 h-3.5" />
-              {savingPreset ? 'Đang lưu...' : 'Lưu cấu hình cột'}
-            </button>
+            )}
           </div>
-        </div>
 
-        {!allowSensitive && (
-          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>
-              Tài khoản chưa được cấp quyền xem dữ liệu nhạy cảm: các trường CCCD đầy đủ, địa chỉ chi tiết, SĐT/ngày sinh NPT và số BHXH đầy đủ đã được ẩn khỏi danh sách xuất.
-            </span>
-          </div>
-        )}
-
-        {showColumnPicker && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-            {columnGroups.map(([groupName, cols]) => {
-              const keys = cols.map((c) => c.key);
-              const allChecked = keys.every((k) => selectedColumns.includes(k));
+          {/* 6 Report Group Tabs */}
+          <div className="flex flex-wrap gap-1.5 border-b border-stone-200 pb-3">
+            {REPORT_GROUPS.map((grp) => {
+              const active = activeGroup === grp.key;
               return (
-                <div
-                  key={groupName}
-                  className="border border-slate-200 rounded-lg p-3 bg-slate-50/60 space-y-2"
+                <Button
+                  key={grp.key}
+                  type="button"
+                  size="sm"
+                  variant={active ? 'default' : 'secondary'}
+                  onClick={() => handleSelectGroup(grp.key)}
+                  className={
+                    active
+                      ? 'bg-[#991B1B] text-white hover:bg-[#7F1D1D]'
+                      : 'bg-stone-100 text-stone-700 hover:bg-[#FEF3C7] hover:text-[#78350F]'
+                  }
                 >
-                  <label className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200 cursor-pointer">
-                    <span className="text-xs font-semibold text-slate-800">{groupName}</span>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700">
-                      <input
-                        type="checkbox"
-                        checked={allChecked}
-                        onChange={() => toggleColumnGroup(keys)}
-                        className="rounded border-slate-300 text-blue-700"
-                      />
-                      Chọn nhóm
-                    </span>
-                  </label>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {cols.map((col) => (
-                      <label
-                        key={col.key}
-                        className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedColumns.includes(col.key)}
-                          onChange={() => toggleColumn(col.key)}
-                          className="rounded border-slate-300 text-blue-700"
-                        />
-                        <span>{col.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
+                  {grp.label}
+                </Button>
               );
             })}
           </div>
-        )}
-      </div>
+
+          {/* Sub-report selector within group */}
+          <div className="overflow-x-hidden">
+            <div
+              key={activeGroup}
+              className={`grid grid-cols-1 lg:grid-cols-12 gap-4 items-start ${
+                groupSlideDir === 'next' ? 'animate-slide-next' : 'animate-slide-prev'
+              }`}
+            >
+            <div className="lg:col-span-5">
+              <Label className="block text-xs font-medium text-stone-600 mb-1.5">
+                Chọn mẫu báo cáo trong nhóm ({reportsInGroup.length} mẫu)
+              </Label>
+              <Select value={reportType} onValueChange={(v) => v && handleSelectReportType(v)}>
+                <SelectTrigger className="w-full h-10 bg-white font-medium text-stone-900">
+                  <SelectValue>{reportDef.label}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {reportsInGroup.map((rt) => (
+                    <SelectItem key={rt.key} value={rt.key}>
+                      {rt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div
+              key={reportType}
+              className="lg:col-span-7 bg-[#FEF3C7]/40 border border-[#F4B400]/40 rounded-lg px-4 py-3 text-xs text-stone-700 animate-step-in"
+            >
+              <div className="font-semibold text-[#991B1B]">{reportDef.label}</div>
+              <p className="mt-0.5">{reportDef.description}</p>
+            </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 2. Bộ lọc kết hợp động theo loại báo cáo */}
+      <Card ref={filtersPanelRef}>
+        <CardContent className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-stone-900">
+              <Filter className="w-4 h-4 text-[#991B1B]" />
+              <span>Bộ lọc báo cáo kết hợp</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                <RotateCcw className="w-3.5 h-3.5" />
+                Đặt lại bộ lọc
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void fetchPreview(1)}
+                className="bg-[#FEF3C7] text-[#78350F] border border-[#F4B400]/40 hover:bg-[#FDE68A]"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Làm mới xem trước
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+            {hasFilter('dateRange') && (
+              <>
+                <div>
+                  <Label className="block text-xs font-medium text-stone-600 mb-1">
+                    Từ ngày{' '}
+                    {reportDef.dateRangeLabel
+                      ? `(${reportDef.dateRangeLabel.split('(')[0].trim()})`
+                      : ''}
+                  </Label>
+                  <Input
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => {
+                      setFromDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-9 font-mono"
+                  />
+                </div>
+                <div>
+                  <Label className="block text-xs font-medium text-stone-600 mb-1">
+                    Đến ngày
+                  </Label>
+                  <Input
+                    type="date"
+                    value={toDate}
+                    onChange={(e) => {
+                      setToDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-9 font-mono"
+                  />
+                </div>
+              </>
+            )}
+
+            {(hasFilter('workUnit') || hasFilter('department')) && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">Bộ phận</Label>
+                <Select
+                  value={workUnitId || '__all__'}
+                  onValueChange={(v) => {
+                    setWorkUnitId(v === '__all__' || !v ? '' : v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{workUnitLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả bộ phận</SelectItem>
+                    {filteredWorkUnits.map((u) => (
+                      <SelectItem key={u.id} value={String(u.id)}>
+                        {u.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {hasFilter('position') && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">Chức vụ</Label>
+                <Select
+                  value={positionId || '__all__'}
+                  onValueChange={(v) => {
+                    setPositionId(v === '__all__' || !v ? '' : v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{positionLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả chức vụ</SelectItem>
+                    {positions
+                      .filter((p) => p.is_active)
+                      .map((p) => (
+                        <SelectItem key={p.id} value={String(p.id)}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {hasFilter('workStatus') && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">
+                  Trạng thái làm việc
+                </Label>
+                <Select
+                  value={workStatus || '__all__'}
+                  onValueChange={(v) => {
+                    setWorkStatus(v === '__all__' || !v ? '' : v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{workStatus || 'Tất cả trạng thái'}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả trạng thái</SelectItem>
+                    <SelectItem value="Đang làm việc">Đang làm việc</SelectItem>
+                    <SelectItem value="Thử việc">Thử việc</SelectItem>
+                    <SelectItem value="Tạm nghỉ">Tạm nghỉ</SelectItem>
+                    <SelectItem value="Nghỉ việc">Nghỉ việc</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {hasFilter('gender') && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">Giới tính</Label>
+                <Select
+                  value={gender || '__all__'}
+                  onValueChange={(v) => {
+                    setGender(v === '__all__' || !v ? '' : v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{gender || 'Tất cả'}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả</SelectItem>
+                    <SelectItem value="Nam">Nam</SelectItem>
+                    <SelectItem value="Nữ">Nữ</SelectItem>
+                    <SelectItem value="Khác">Khác</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {hasFilter('age') && (
+              <>
+                <div>
+                  <Label className="block text-xs font-medium text-stone-600 mb-1">Độ tuổi</Label>
+                  <Select
+                    value={agePreset || '__all__'}
+                    onValueChange={(v) => v && handleAgePresetChange(v)}
+                  >
+                    <SelectTrigger className="w-full h-9 bg-white">
+                      <SelectValue>{agePresetLabel}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {AGE_PRESETS.map((ap) => (
+                        <SelectItem key={ap.key} value={ap.key}>
+                          {ap.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {agePreset === 'custom' && (
+                  <div className="flex gap-2">
+                    <div className="flex-1">
+                      <Label className="block text-xs font-medium text-stone-600 mb-1">
+                        Từ tuổi
+                      </Label>
+                      <Input
+                        type="number"
+                        min={15}
+                        max={90}
+                        value={minAge}
+                        onChange={(e) => {
+                          setMinAge(e.target.value);
+                          setPage(1);
+                        }}
+                        placeholder="18"
+                        className="h-9 font-mono"
+                      />
+                    </div>
+                    <div className="flex-1">
+                      <Label className="block text-xs font-medium text-stone-600 mb-1">
+                        Đến tuổi
+                      </Label>
+                      <Input
+                        type="number"
+                        min={15}
+                        max={90}
+                        value={maxAge}
+                        onChange={(e) => {
+                          setMaxAge(e.target.value);
+                          setPage(1);
+                        }}
+                        placeholder="60"
+                        className="h-9 font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {hasFilter('hireDate') && (
+              <>
+                <div>
+                  <Label className="block text-xs font-medium text-stone-600 mb-1">
+                    Ngày vào làm (Từ)
+                  </Label>
+                  <Input
+                    type="date"
+                    value={hireFromDate}
+                    onChange={(e) => {
+                      setHireFromDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-9 font-mono"
+                  />
+                </div>
+                <div>
+                  <Label className="block text-xs font-medium text-stone-600 mb-1">
+                    Ngày vào làm (Đến)
+                  </Label>
+                  <Input
+                    type="date"
+                    value={hireToDate}
+                    onChange={(e) => {
+                      setHireToDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-9 font-mono"
+                  />
+                </div>
+              </>
+            )}
+
+            {hasFilter('contractType') && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">
+                  Loại hợp đồng
+                </Label>
+                <Select
+                  value={contractType || '__all__'}
+                  onValueChange={(v) => {
+                    setContractType(v === '__all__' || !v ? '' : v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{contractType || 'Tất cả loại hợp đồng'}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả loại hợp đồng</SelectItem>
+                    {contractTypes.map((ct) => (
+                      <SelectItem key={ct} value={ct}>
+                        {ct}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {hasFilter('docStatus') && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">
+                  Trạng thái hồ sơ giấy
+                </Label>
+                <Select
+                  value={docStatus || '__all__'}
+                  onValueChange={(v) => {
+                    setDocStatus(v === '__all__' || !v ? '' : v);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{docStatus || 'Tất cả tình trạng'}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả tình trạng</SelectItem>
+                    <SelectItem value="Chưa nhận">Chưa nhận</SelectItem>
+                    <SelectItem value="Đã nhận">Đã nhận</SelectItem>
+                    <SelectItem value="Cần bổ sung">Cần bổ sung</SelectItem>
+                    <SelectItem value="Không áp dụng">Không áp dụng</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {hasFilter('hasDependents') && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">
+                  Người phụ thuộc
+                </Label>
+                <Select
+                  value={hasDependents || '__all__'}
+                  onValueChange={(v) => {
+                    setHasDependents((v === '__all__' || !v ? '' : v) as '' | 'yes' | 'no');
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{HAS_DEP_LABELS[hasDependents]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả</SelectItem>
+                    <SelectItem value="yes">Có người phụ thuộc</SelectItem>
+                    <SelectItem value="no">Không có người phụ thuộc</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {hasFilter('taxDependentStatus') && (
+              <div>
+                <Label className="block text-xs font-medium text-stone-600 mb-1">
+                  Trạng thái đăng ký giảm trừ
+                </Label>
+                <Select
+                  value={taxDependentStatus || '__all__'}
+                  onValueChange={(v) => {
+                    setTaxDependentStatus(
+                      (v === '__all__' || !v ? '' : v) as
+                        | ''
+                        | 'active'
+                        | 'pending'
+                        | 'ended'
+                        | 'none',
+                    );
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{TAX_DEPENDENT_LABELS[taxDependentStatus]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Tất cả trạng thái</SelectItem>
+                    <SelectItem value="active">Đang đăng ký giảm trừ</SelectItem>
+                    <SelectItem value="pending">Chờ đăng ký</SelectItem>
+                    <SelectItem value="ended">Đã kết thúc giảm trừ</SelectItem>
+                    <SelectItem value="none">Không đăng ký giảm trừ</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 3. Chọn cột dữ liệu xuất */}
+      <Card>
+        <CardContent className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowColumnPicker((v) => !v)}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-stone-900 hover:text-[#991B1B]"
+            >
+              <Columns3 className="w-4 h-4 text-[#991B1B]" />
+              <span>
+                Chọn cột dữ liệu xuất ({selectedColumns.length}/{availableColumns.length} cột)
+              </span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button type="button" variant="outline" size="xs" onClick={selectAllColumns}>
+                Chọn tất cả
+              </Button>
+              <Button type="button" variant="outline" size="xs" onClick={clearAllColumns}>
+                Bỏ chọn tất cả
+              </Button>
+              <Button type="button" variant="outline" size="xs" onClick={restoreDefaultColumns}>
+                Khôi phục mặc định
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                disabled={savingPreset}
+                onClick={saveColumnPreset}
+                className="bg-[#FEF3C7] text-[#78350F] border border-[#F4B400]/50 hover:bg-[#FDE68A]"
+              >
+                <BookmarkCheck className="w-3.5 h-3.5" />
+                {savingPreset ? 'Đang lưu...' : 'Lưu cấu hình cột'}
+              </Button>
+            </div>
+          </div>
+
+          {!allowSensitive && (
+            <div className="text-xs text-amber-900 bg-[#FEF3C7] border border-[#F4B400]/50 rounded-lg px-3 py-2 flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0 text-[#B45309]" />
+              <span>
+                Tài khoản chưa được cấp quyền xem dữ liệu nhạy cảm: các trường CCCD đầy đủ, địa chỉ chi tiết, thông tin người phụ thuộc (ngày sinh, CCCD, MST) và số BHXH đầy đủ đã được ẩn khỏi danh sách xuất.
+              </span>
+            </div>
+          )}
+
+          {showColumnPicker && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+              {columnGroups.map(([groupName, cols]) => {
+                const keys = cols.map((c) => c.key);
+                const allChecked = keys.every((k) => selectedColumns.includes(k));
+                return (
+                  <div
+                    key={groupName}
+                    className="border border-stone-200 rounded-lg p-3 bg-stone-50/60 space-y-2"
+                  >
+                    <label className="flex items-center justify-between gap-2 pb-1.5 border-b border-stone-200 cursor-pointer">
+                      <span className="text-xs font-semibold text-stone-800">{groupName}</span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#991B1B]">
+                        <Checkbox
+                          checked={allChecked}
+                          onCheckedChange={() => toggleColumnGroup(keys)}
+                        />
+                        Chọn nhóm
+                      </span>
+                    </label>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {cols.map((col) => (
+                        <label
+                          key={col.key}
+                          className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer select-none"
+                        >
+                          <Checkbox
+                            checked={selectedColumns.includes(col.key)}
+                            onCheckedChange={() => toggleColumn(col.key)}
+                          />
+                          <span>{col.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* 4. Bảng tổng hợp (nếu có) + Xem trước phân trang */}
       {preview?.summaryRows && preview.summaryRows.length > 0 && preview.summaryColumns && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-900">
+        <Card className="overflow-hidden py-0 gap-0">
+          <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between text-xs bg-stone-50/70">
+            <span className="font-semibold text-stone-900">
               Sheet Tổng hợp: {preview.summaryTitle || 'Tổng hợp số liệu'}
             </span>
-            <span className="text-slate-500">Tự động đính kèm vào Sheet "TongHop" khi xuất Excel</span>
+            <span className="text-stone-500">
+              Tự động đính kèm vào Sheet &quot;TongHop&quot; khi xuất Excel
+            </span>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <tr>
-                  {preview.summaryColumns.map((col) => (
-                    <th key={col.key} className="py-2.5 px-4 whitespace-nowrap">
-                      {col.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {preview.summaryRows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/70">
-                    {preview.summaryColumns!.map((col) => (
-                      <td key={col.key} className="py-2 px-4 whitespace-nowrap text-slate-800">
-                        {formatCellDisplay(row[col.key], col.format)}
-                      </td>
-                    ))}
-                  </tr>
+          <Table>
+            <TableHeader className="bg-stone-50">
+              <TableRow>
+                {preview.summaryColumns.map((col) => (
+                  <TableHead key={col.key} className="px-4 text-xs whitespace-nowrap">
+                    {col.label}
+                  </TableHead>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {preview.summaryRows.map((row, idx) => (
+                <TableRow key={idx}>
+                  {preview.summaryColumns!.map((col) => (
+                    <TableCell key={col.key} className="px-4 text-xs text-stone-800">
+                      {formatCellDisplay(row[col.key], col.format)}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-          <div className="flex items-center gap-2 font-medium text-slate-800">
-            <FileSpreadsheet className="w-4 h-4 text-blue-700" />
+      <Card className="overflow-hidden py-0 gap-0">
+        <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 bg-stone-50/60">
+          <div className="flex items-center gap-2 font-medium text-stone-800">
+            <FileSpreadsheet className="w-4 h-4 text-[#991B1B]" />
             <span>Xem trước dữ liệu: {reportDef.label}</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-mono tabular-nums font-semibold text-slate-900">
+            <span className="font-mono tabular-nums font-semibold text-[#991B1B]">
               Tổng số bản ghi: {preview?.totalCount ?? 0}
             </span>
             <span>·</span>
@@ -998,115 +1064,116 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
 
         {preview && preview.appliedFilters.length > 0 && (
-          <div className="px-5 py-2 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
-            <span className="font-semibold text-slate-700">Bộ lọc đang áp dụng: </span>
+          <div className="px-5 py-2 bg-[#FEF3C7]/40 border-b border-stone-200 text-[11px] text-stone-700">
+            <span className="font-semibold text-[#78350F]">Bộ lọc đang áp dụng: </span>
             {preview.appliedFilters.join(' · ')}
           </div>
         )}
 
         {selectedColumns.length === 0 ? (
-          <div className="py-12 text-center text-xs text-amber-700 space-y-2">
-            <p>Bạn đã bỏ chọn toàn bộ cột dữ liệu. Vui lòng chọn ít nhất 1 cột để xem trước và xuất Excel.</p>
-            <button
-              type="button"
-              onClick={restoreDefaultColumns}
-              className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg"
-            >
+          <div className="py-12 text-center text-xs text-amber-800 space-y-2">
+            <p>
+              Bạn đã bỏ chọn toàn bộ cột dữ liệu. Vui lòng chọn ít nhất 1 cột để xem trước và xuất Excel.
+            </p>
+            <Button type="button" variant="secondary" size="sm" onClick={restoreDefaultColumns}>
               Khôi phục cột mặc định
-            </button>
+            </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                <tr>
-                  {(preview?.columns || []).map((col) => (
-                    <th key={col.key} className="py-3 px-4 whitespace-nowrap">
-                      {col.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading ? (
-                  <tr>
-                    <td
-                      colSpan={Math.max(1, preview?.columns.length || 1)}
-                      className="py-10 text-center text-xs text-slate-500"
-                    >
-                      Đang truy vấn dữ liệu từ cơ sở dữ liệu...
-                    </td>
-                  </tr>
-                ) : !preview || preview.previewRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={Math.max(1, preview?.columns.length || 1)}
-                      className="py-12 text-center text-xs text-slate-500 space-y-2"
-                    >
+          <Table>
+            <TableHeader className="bg-stone-50">
+              <TableRow>
+                {(preview?.columns || []).map((col) => (
+                  <TableHead key={col.key} className="px-4 text-xs whitespace-nowrap">
+                    {col.label}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loading ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={Math.max(1, preview?.columns.length || 1)}
+                    className="py-10 text-center text-xs text-stone-500"
+                  >
+                    Đang truy vấn dữ liệu từ cơ sở dữ liệu...
+                  </TableCell>
+                </TableRow>
+              ) : !preview || preview.previewRows.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={Math.max(1, preview?.columns.length || 1)}
+                    className="py-12 text-center text-xs text-stone-500"
+                  >
+                    <div className="space-y-2">
                       <div>Không có dữ liệu phù hợp với điều kiện lọc đã chọn.</div>
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="xs"
                         onClick={() =>
                           filtersPanelRef.current?.scrollIntoView({ behavior: 'smooth' })
                         }
-                        className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
                       >
                         Quay lại thay đổi bộ lọc
-                      </button>
-                    </td>
-                  </tr>
-                ) : (
-                  preview.previewRows.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/70">
-                      {preview.columns.map((col) => (
-                        <td
-                          key={col.key}
-                          className="py-2.5 px-4 whitespace-nowrap text-xs text-slate-800"
-                        >
-                          {formatCellDisplay(row[col.key], col.format)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                preview.previewRows.map((row, idx) => (
+                  <TableRow key={idx}>
+                    {preview.columns.map((col) => (
+                      <TableCell
+                        key={col.key}
+                        className="px-4 whitespace-nowrap text-xs text-stone-800"
+                      >
+                        {formatCellDisplay(row[col.key], col.format)}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
         )}
 
         {preview && preview.totalCount > 0 && (
-          <div className="px-5 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="px-5 py-3 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-600">
             <span>
               Hiển thị {(preview.page - 1) * preview.pageSize + 1}–
               {Math.min(preview.totalCount, preview.page * preview.pageSize)} / {preview.totalCount}{' '}
               bản ghi mẫu (toàn bộ dữ liệu sẽ được kết xuất khi tải file Excel)
             </span>
             <div className="flex items-center gap-1.5">
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="xs"
                 disabled={page <= 1 || loading}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 rounded-lg disabled:opacity-40 hover:bg-slate-50"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 Trước
-              </button>
+              </Button>
               <span className="px-2 font-mono">
                 Trang {page}/{totalPages}
               </span>
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="xs"
                 disabled={page >= totalPages || loading}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 rounded-lg disabled:opacity-40 hover:bg-slate-50"
               >
                 Sau
                 <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 };

@@ -2,13 +2,40 @@ import React, { useEffect, useState } from 'react';
 import { Plus, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import type { AuditLog, AuthUser, Department, UserRole } from '../types/hrm.ts';
-import { ROLE_LABELS, StatusLabel } from './StatusLabel.tsx';
+import { ROLE_LABELS, RoleAvatar, StatusLabel } from './StatusLabel.tsx';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
 interface AdminViewProps {
   section: 'users' | 'audit';
   departments: Department[];
   onNotify: (type: 'success' | 'error', msg: string) => void;
 }
+
+const CREATE_ROLE_LABELS: Record<UserRole, string> = {
+  hcns: 'HCNS (Chỉnh sửa hồ sơ, HĐ, BHXH)',
+  department_manager: 'Quản lý phòng ban (Xem theo phòng)',
+  viewer: 'Người xem (Chỉ xem không nhạy cảm)',
+  admin: 'Admin (Toàn quyền hệ thống)',
+};
 
 export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNotify }) => {
   const [users, setUsers] = useState<AuthUser[]>([]);
@@ -48,6 +75,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNo
 
   async function createUser(e: React.FormEvent) {
     e.preventDefault();
+    if (role === 'department_manager' && !deptId) {
+      onNotify('error', 'Vui lòng chọn phòng ban quản lý.');
+      return;
+    }
     try {
       await apiFetch('/api/users', {
         method: 'POST',
@@ -72,7 +103,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNo
     }
   }
 
-  async function updateUserRole(u: AuthUser, nextRole: UserRole, nextActive: boolean, nextSensitive: boolean) {
+  async function updateUserRole(
+    u: AuthUser,
+    nextRole: UserRole,
+    nextActive: boolean,
+    nextSensitive: boolean,
+  ) {
     try {
       await apiFetch(`/api/users/${u.id}`, {
         method: 'PUT',
@@ -93,215 +129,244 @@ export const AdminView: React.FC<AdminViewProps> = ({ section, departments, onNo
 
   if (loading) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 animate-pulse h-64" />
+      <Card>
+        <CardContent className="p-6 space-y-3">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-48 w-full" />
+        </CardContent>
+      </Card>
     );
   }
 
   if (section === 'users') {
+    const selectedDeptLabel = deptId
+      ? departments.find((d) => String(d.id) === deptId)?.name || 'Chọn phòng ban quản lý *'
+      : 'Chọn phòng ban quản lý *';
+
     return (
       <div className="space-y-6">
-        <div className="bg-white border border-slate-200 rounded-xl p-6">
-          <h2 className="text-base font-semibold text-slate-900 mb-1">
-            Tạo tài khoản & Phân quyền vai trò (RBAC)
-          </h2>
-          <p className="text-xs text-slate-500 mb-4">
-            Mọi quyền hạn được kiểm tra trực tiếp tại Backend API (Admin, HCNS, Quản lý phòng ban, Người xem).
-          </p>
+        <Card>
+          <CardHeader className="pb-4">
+            <CardTitle className="text-base font-semibold text-stone-900">
+              Tạo tài khoản &amp; Phân quyền vai trò (RBAC)
+            </CardTitle>
+            <CardDescription className="text-xs text-stone-500">
+              Mọi quyền hạn được kiểm tra trực tiếp tại Backend API (Admin, HCNS, Quản lý phòng ban, Người xem).
+            </CardDescription>
+          </CardHeader>
 
-          <form onSubmit={createUser} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-            <input
-              type="text"
-              required
-              minLength={3}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Tên đăng nhập *"
-              className="px-3 py-2 border border-slate-300 rounded-lg"
-            />
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Họ và tên *"
-              className="px-3 py-2 border border-slate-300 rounded-lg"
-            />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email *"
-              className="px-3 py-2 border border-slate-300 rounded-lg"
-            />
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mật khẩu (>= 6 ký tự) *"
-              className="px-3 py-2 border border-slate-300 rounded-lg"
-            />
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="hcns">HCNS (Chỉnh sửa hồ sơ, HĐ, BHXH)</option>
-              <option value="department_manager">Quản lý phòng ban (Xem theo phòng)</option>
-              <option value="viewer">Người xem (Chỉ xem không nhạy cảm)</option>
-              <option value="admin">Admin (Toàn quyền hệ thống)</option>
-            </select>
-            {role === 'department_manager' ? (
-              <select
+          <CardContent>
+            <form onSubmit={createUser} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+              <Input
+                type="text"
                 required
-                value={deptId}
-                onChange={(e) => setDeptId(e.target.value)}
-                className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Chọn phòng ban quản lý *</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <label className="flex items-center gap-2 text-xs text-slate-700 px-2">
-                <input
-                  type="checkbox"
-                  checked={role === 'admin' || role === 'hcns' ? true : canSensitive}
-                  disabled={role === 'admin' || role === 'hcns'}
-                  onChange={(e) => setCanSensitive(e.target.checked)}
-                />
-                Cho phép xem dữ liệu nhạy cảm (CCCD, lương, người thân)
-              </label>
-            )}
-            <div className="sm:col-span-3 flex justify-end">
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-              >
-                <Plus className="w-4 h-4" />
-                Tạo tài khoản
-              </button>
-            </div>
-          </form>
-        </div>
+                minLength={3}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Tên đăng nhập *"
+                className="h-9"
+              />
+              <Input
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Họ và tên *"
+                className="h-9"
+              />
+              <Input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email *"
+                className="h-9"
+              />
+              <Input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Mật khẩu (>= 6 ký tự) *"
+                className="h-9"
+              />
+              <Select value={role} onValueChange={(v) => v && setRole(v as UserRole)}>
+                <SelectTrigger className="w-full h-9 bg-white">
+                  <SelectValue>{CREATE_ROLE_LABELS[role]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="hcns">{CREATE_ROLE_LABELS.hcns}</SelectItem>
+                  <SelectItem value="department_manager">
+                    {CREATE_ROLE_LABELS.department_manager}
+                  </SelectItem>
+                  <SelectItem value="viewer">{CREATE_ROLE_LABELS.viewer}</SelectItem>
+                  <SelectItem value="admin">{CREATE_ROLE_LABELS.admin}</SelectItem>
+                </SelectContent>
+              </Select>
+              {role === 'department_manager' ? (
+                <Select value={deptId || '__none__'} onValueChange={(v) => setDeptId(v === '__none__' || !v ? '' : v)}>
+                  <SelectTrigger className="w-full h-9 bg-white">
+                    <SelectValue>{selectedDeptLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Chọn phòng ban quản lý *</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={String(d.id)}>
+                        {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <label className="flex items-center gap-2 text-xs text-stone-700 px-2 cursor-pointer">
+                  <Checkbox
+                    checked={role === 'admin' || role === 'hcns' ? true : canSensitive}
+                    disabled={role === 'admin' || role === 'hcns'}
+                    onCheckedChange={(checked) => setCanSensitive(Boolean(checked))}
+                  />
+                  <span>Cho phép xem dữ liệu nhạy cảm (CCCD, địa chỉ, người phụ thuộc)</span>
+                </label>
+              )}
+              <div className="sm:col-span-3 flex justify-end pt-1">
+                <Button type="submit">
+                  <Plus className="w-4 h-4" />
+                  Tạo tài khoản
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
 
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                <tr>
-                  <th className="py-3 px-4">Tên đăng nhập</th>
-                  <th className="py-3 px-4">Họ và tên / Email</th>
-                  <th className="py-3 px-4">Vai trò</th>
-                  <th className="py-3 px-4">Phạm vi phòng ban</th>
-                  <th className="py-3 px-4">Dữ liệu nhạy cảm</th>
-                  <th className="py-3 px-4">Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">
-                      {u.username}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900">{u.full_name}</div>
-                      <div className="text-xs text-slate-500">{u.email}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        value={u.role}
-                        onChange={(e) =>
-                          updateUserRole(u, e.target.value as UserRole, u.is_active, u.can_view_sensitive)
+        <Card className="overflow-hidden py-0 gap-0">
+          <Table>
+            <TableHeader className="bg-stone-50">
+              <TableRow>
+                <TableHead className="px-4">Tên đăng nhập</TableHead>
+                <TableHead className="px-4">Họ và tên / Email</TableHead>
+                <TableHead className="px-4">Vai trò</TableHead>
+                <TableHead className="px-4">Phạm vi phòng ban</TableHead>
+                <TableHead className="px-4">Dữ liệu nhạy cảm</TableHead>
+                <TableHead className="px-4">Trạng thái</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {users.map((u) => (
+                <TableRow key={u.id}>
+                  <TableCell className="px-4 font-mono text-xs font-semibold text-[#991B1B]">
+                    {u.username}
+                  </TableCell>
+                  <TableCell className="px-4">
+                    <div className="flex items-center gap-2.5">
+                      <RoleAvatar role={u.role} size="sm" />
+                      <div>
+                        <div className="font-medium text-stone-900">{u.full_name}</div>
+                        <div className="text-xs text-stone-500">{u.email}</div>
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4">
+                    <Select
+                      value={u.role}
+                      onValueChange={(v) =>
+                        v &&
+                        updateUserRole(u, v as UserRole, u.is_active, u.can_view_sensitive)
+                      }
+                    >
+                      <SelectTrigger size="sm" className="w-44 bg-white text-xs">
+                        <SelectValue>{ROLE_LABELS[u.role] || u.role}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="admin">{ROLE_LABELS['admin']}</SelectItem>
+                        <SelectItem value="hcns">{ROLE_LABELS['hcns']}</SelectItem>
+                        <SelectItem value="department_manager">
+                          {ROLE_LABELS['department_manager']}
+                        </SelectItem>
+                        <SelectItem value="viewer">{ROLE_LABELS['viewer']}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                  <TableCell className="px-4 text-xs text-stone-600">
+                    {u.department_name || 'Toàn công ty'}
+                  </TableCell>
+                  <TableCell className="px-4">
+                    <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                      <Checkbox
+                        checked={u.can_view_sensitive}
+                        onCheckedChange={(checked) =>
+                          updateUserRole(u, u.role, u.is_active, Boolean(checked))
                         }
-                        className="px-2.5 py-1 text-xs border border-slate-300 rounded bg-white"
-                      >
-                        <option value="admin">{ROLE_LABELS['admin']}</option>
-                        <option value="hcns">{ROLE_LABELS['hcns']}</option>
-                        <option value="department_manager">{ROLE_LABELS['department_manager']}</option>
-                        <option value="viewer">{ROLE_LABELS['viewer']}</option>
-                      </select>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">
-                      {u.department_name || 'Toàn công ty'}
-                    </td>
-                    <td className="py-3 px-4">
-                      <label className="inline-flex items-center gap-1.5 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={u.can_view_sensitive}
-                          onChange={(e) =>
-                            updateUserRole(u, u.role, u.is_active, e.target.checked)
-                          }
-                        />
-                        <span>{u.can_view_sensitive ? 'Được phép' : 'Bị ẩn'}</span>
-                      </label>
-                    </td>
-                    <td className="py-3 px-4">
-                      <button
-                        type="button"
-                        onClick={() => updateUserRole(u, u.role, !u.is_active, u.can_view_sensitive)}
-                        className="hover:underline"
-                      >
-                        <StatusLabel status={u.is_active ? 'Hoạt động' : 'Ngừng sử dụng'} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                      />
+                      <span>{u.can_view_sensitive ? 'Được phép' : 'Bị ẩn'}</span>
+                    </label>
+                  </TableCell>
+                  <TableCell className="px-4">
+                    <button
+                      type="button"
+                      onClick={() => updateUserRole(u, u.role, !u.is_active, u.can_view_sensitive)}
+                      className="hover:opacity-80 transition-opacity"
+                    >
+                      <StatusLabel status={u.is_active ? 'Hoạt động' : 'Ngừng sử dụng'} />
+                    </button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
       </div>
     );
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-      <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+    <Card className="overflow-hidden py-0 gap-0">
+      <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50/60">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Nhật ký thao tác hệ thống</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h2 className="text-base font-semibold text-stone-900">Nhật ký thao tác hệ thống</h2>
+          <p className="text-xs text-stone-500 mt-0.5">
             Ghi nhận tự động các thao tác thêm, sửa, lưu trữ, phân quyền và xuất báo cáo Excel
           </p>
         </div>
-        <ShieldCheck className="w-5 h-5 text-slate-400" />
+        <div className="w-9 h-9 rounded-lg bg-[#FEF3C7] text-[#991B1B] border border-[#F4B400]/40 flex items-center justify-center">
+          <ShieldCheck className="w-5 h-5" />
+        </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-            <tr>
-              <th className="py-3 px-4">Thời gian (UTC)</th>
-              <th className="py-3 px-4">Người thực hiện</th>
-              <th className="py-3 px-4">Vai trò</th>
-              <th className="py-3 px-4">Hành động</th>
-              <th className="py-3 px-4">Bảng dữ liệu</th>
-              <th className="py-3 px-4">Nội dung</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {logs.map((l) => (
-              <tr key={l.id}>
-                <td className="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap">
-                  {l.created_at.replace('T', ' ').slice(0, 19)}
-                </td>
-                <td className="py-2.5 px-4 font-medium text-slate-900">{l.actor_name}</td>
-                <td className="py-2.5 px-4 text-slate-600">
-                  {ROLE_LABELS[l.actor_role] || l.actor_role}
-                </td>
-                <td className="py-2.5 px-4 font-mono text-blue-700 font-semibold">{l.action}</td>
-                <td className="py-2.5 px-4 font-mono text-slate-600">{l.entity_table}</td>
-                <td className="py-2.5 px-4 text-slate-700">{l.summary}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      <Table>
+        <TableHeader className="bg-stone-50">
+          <TableRow>
+            <TableHead className="px-4 text-xs">Thời gian (UTC)</TableHead>
+            <TableHead className="px-4 text-xs">Người thực hiện</TableHead>
+            <TableHead className="px-4 text-xs">Vai trò</TableHead>
+            <TableHead className="px-4 text-xs">Hành động</TableHead>
+            <TableHead className="px-4 text-xs">Bảng dữ liệu</TableHead>
+            <TableHead className="px-4 text-xs">Nội dung</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {logs.map((l) => (
+            <TableRow key={l.id}>
+              <TableCell className="px-4 font-mono text-xs text-stone-500">
+                {l.created_at.replace('T', ' ').slice(0, 19)}
+              </TableCell>
+              <TableCell className="px-4 text-xs font-medium text-stone-900">
+                {l.actor_name}
+              </TableCell>
+              <TableCell className="px-4 text-xs text-stone-600">
+                {ROLE_LABELS[l.actor_role] || l.actor_role}
+              </TableCell>
+              <TableCell className="px-4 font-mono text-xs text-[#991B1B] font-semibold">
+                {l.action}
+              </TableCell>
+              <TableCell className="px-4 font-mono text-xs text-stone-600">
+                {l.entity_table}
+              </TableCell>
+              <TableCell className="px-4 text-xs text-stone-700 whitespace-normal min-w-[240px]">
+                {l.summary}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Card>
   );
 };

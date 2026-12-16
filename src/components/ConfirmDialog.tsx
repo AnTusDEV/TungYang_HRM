@@ -1,5 +1,15 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -22,45 +32,53 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel,
 }) => {
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-lg">
-        <div className="flex items-start gap-3">
-          <div
-            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-              danger ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-700'
-            }`}
-          >
-            <AlertTriangle className="w-5 h-5" />
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !loading) onCancel();
+      }}
+    >
+      <AlertDialogContent className="sm:max-w-md p-6">
+        <AlertDialogHeader>
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                danger
+                  ? 'bg-rose-50 text-rose-700'
+                  : 'bg-[#FEF3C7] text-[#991B1B]'
+              }`}
+            >
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="text-left">
+              <AlertDialogTitle className="text-base font-semibold text-foreground">
+                {title}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="mt-1 leading-relaxed">
+                {message}
+              </AlertDialogDescription>
+            </div>
           </div>
-          <div>
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-            <p className="text-sm text-slate-600 mt-1 leading-relaxed">{message}</p>
-          </div>
-        </div>
-        <div className="mt-6 flex items-center justify-end gap-3">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
-          >
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-2 -mx-6 -mb-6 px-6 py-4">
+          <AlertDialogCancel disabled={loading} onClick={onCancel}>
             Hủy
-          </button>
-          <button
-            type="button"
+          </AlertDialogCancel>
+          <AlertDialogAction
             disabled={loading}
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium text-white rounded-lg whitespace-nowrap disabled:opacity-60 ${
-              danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-700 hover:bg-blue-800'
-            }`}
+            variant={danger ? 'destructive' : 'default'}
+            className={
+              danger
+                ? 'bg-rose-600 text-white hover:bg-rose-700'
+                : 'bg-[#991B1B] text-white hover:bg-[#7F1D1D]'
+            }
           >
             {loading ? 'Đang xử lý...' : confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 };

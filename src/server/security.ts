@@ -129,7 +129,7 @@ export function canWriteEmployees(user: AuthUser): boolean {
 }
 
 export function canManageCatalogs(user: AuthUser): boolean {
-  return user.role === 'admin' || user.role === 'hcns';
+  return user.role === 'admin';
 }
 
 export function canManageUsers(user: AuthUser): boolean {

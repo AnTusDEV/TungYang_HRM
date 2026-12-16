@@ -414,11 +414,14 @@ function initSqliteSchemaAndSeed(db: DatabaseSync): void {
       full_name TEXT NOT NULL,
       relationship TEXT NOT NULL,
       date_of_birth TEXT,
+      id_card_number TEXT,
+      tax_code TEXT,
       phone TEXT,
       address TEXT,
       is_tax_dependent INTEGER NOT NULL DEFAULT 0,
       tax_deduction_start TEXT,
       tax_deduction_end TEXT,
+      document_status TEXT DEFAULT 'Đủ hồ sơ',
       notes TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -527,6 +530,15 @@ function initSqliteSchemaAndSeed(db: DatabaseSync): void {
   ]) {
     if (!existingCols.has(col)) {
       db.exec(`ALTER TABLE employees ADD COLUMN ${col} TEXT;`);
+    }
+  }
+
+  const existingDepCols = new Set(
+    (db.prepare('PRAGMA table_info(employee_dependents)').all() as { name: string }[]).map((c) => c.name),
+  );
+  for (const col of ['id_card_number', 'tax_code', 'document_status']) {
+    if (!existingDepCols.has(col)) {
+      db.exec(`ALTER TABLE employee_dependents ADD COLUMN ${col} TEXT;`);
     }
   }
 

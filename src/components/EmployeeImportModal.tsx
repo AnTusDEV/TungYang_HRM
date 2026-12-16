@@ -5,8 +5,25 @@ import {
   Download,
   FileSpreadsheet,
   Upload,
-  X,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { downloadExcelFile, uploadExcelImportFile } from '../lib/api.ts';
 import type { EmployeeImportResult } from '../types/hrm.ts';
 
@@ -31,8 +48,6 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [preview, setPreview] = useState<EmployeeImportResult | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
-
-  if (!open) return null;
 
   function resetState() {
     setSelectedFile(null);
@@ -130,52 +145,48 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-xl max-w-4xl w-full p-6 shadow-xl my-8">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">
-              Nhập danh sách nhân viên từ Excel
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Đọc trực tiếp dữ liệu từ file .xlsx vào cơ sở dữ liệu (không lưu tệp trên máy chủ)
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
-            aria-label="Đóng"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) handleClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto p-6">
+        <DialogHeader className="pb-4 border-b border-border">
+          <DialogTitle className="text-lg font-semibold">
+            Nhập danh sách nhân viên từ Excel
+          </DialogTitle>
+          <DialogDescription>
+            Đọc trực tiếp dữ liệu từ file .xlsx vào cơ sở dữ liệu (không lưu tệp trên máy chủ)
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="mt-5 space-y-5">
+        <div className="space-y-5">
           {/* Step 1: Template & Instructions */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-sm font-medium text-slate-900">
+          <Card className="bg-muted/50 p-4 flex-row flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1 flex-1 min-w-[240px]">
+              <div className="text-sm font-medium text-foreground">
                 Bước 1: Chuẩn bị file Excel theo mẫu TungYang HRM
               </div>
-              <p className="text-xs text-slate-600">
-                Hỗ trợ file theo mẫu chuẩn (MÃ NV, Họ tên, Phòng, Vị trí công việc, CMTND, Quê quán, Trình độ, Thời gian vào, Hợp đồng...). Hệ thống tự tính <strong className="text-slate-800">Thâm niên</strong> từ ngày vào tới hiện tại.
+              <p className="text-xs text-muted-foreground">
+                Hỗ trợ file theo mẫu chuẩn (MÃ NV, Họ tên, Phòng, Vị trí công việc, CMTND, Quê quán, Trình độ, Thời gian vào, Hợp đồng...). Hệ thống tự tính <strong className="text-foreground">Thâm niên</strong> từ ngày vào tới hiện tại.
               </p>
             </div>
-            <button
+            <Button
               type="button"
+              variant="outline"
               disabled={downloadingTemplate}
               onClick={handleDownloadTemplate}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-50 rounded-lg whitespace-nowrap disabled:opacity-50"
+              className="border-[#991B1B]/30 text-[#991B1B] hover:bg-[#FEF2F2]"
             >
               <Download className="w-4 h-4" />
               {downloadingTemplate ? 'Đang tạo file mẫu...' : 'Tải file mẫu (.xlsx)'}
-            </button>
-          </div>
+            </Button>
+          </Card>
 
           {/* Step 2: File Selection */}
           <div>
-            <div className="text-sm font-medium text-slate-900 mb-2">
+            <div className="text-sm font-medium text-foreground mb-2">
               Bước 2: Chọn file Excel (.xlsx) để kiểm tra dữ liệu
             </div>
             <div
@@ -193,8 +204,8 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors ${
                 dragActive
-                  ? 'border-blue-600 bg-blue-50/50'
-                  : 'border-slate-300 hover:border-blue-500 hover:bg-slate-50/70'
+                  ? 'border-[#991B1B] bg-[#FEF2F2]/60'
+                  : 'border-border hover:border-[#991B1B]/60 hover:bg-muted/40'
               }`}
             >
               <input
@@ -204,20 +215,20 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
                 className="hidden"
                 onChange={(e) => void handlePickFile(e.target.files?.[0] || null)}
               />
-              <FileSpreadsheet className="w-8 h-8 text-blue-700 mx-auto mb-2" />
+              <FileSpreadsheet className="w-8 h-8 text-[#991B1B] mx-auto mb-2" />
               {selectedFile ? (
                 <div className="space-y-1">
-                  <div className="text-sm font-medium text-slate-900">{selectedFile.name}</div>
-                  <div className="text-xs font-mono text-slate-500">
+                  <div className="text-sm font-medium text-foreground">{selectedFile.name}</div>
+                  <div className="text-xs font-mono text-muted-foreground">
                     {(selectedFile.size / 1024).toFixed(1)} KB · Nhấn để chọn lại file khác
                   </div>
                 </div>
               ) : (
                 <div className="space-y-1">
-                  <div className="text-sm font-medium text-slate-700">
+                  <div className="text-sm font-medium text-foreground">
                     Kéo thả file Excel vào đây hoặc nhấn để chọn file
                   </div>
-                  <div className="text-xs text-slate-500">
+                  <div className="text-xs text-muted-foreground">
                     Hỗ trợ định dạng .xlsx (tối đa 1.000 dòng / lần, 5 MB)
                   </div>
                 </div>
@@ -226,9 +237,9 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
           </div>
 
           {validating && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-600 flex items-center gap-2.5">
-              <div className="w-4 h-4 border-2 border-blue-700 border-t-transparent rounded-full animate-spin" />
-              Đang đọc và đối chiếu dữ liệu với danh mục phòng ban / bộ phận...
+            <div className="p-4 bg-muted/50 border border-border rounded-xl text-sm text-muted-foreground flex items-center gap-2.5">
+              <div className="w-4 h-4 border-2 border-[#991B1B] border-t-transparent rounded-full animate-spin" />
+              Đang đọc và đối chiếu dữ liệu với danh mục bộ phận...
             </div>
           )}
 
@@ -243,130 +254,128 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
           {preview && !validating && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="border border-slate-200 rounded-lg px-3.5 py-2.5 bg-slate-50">
-                  <div className="text-xs text-slate-500">Tổng số dòng đọc được</div>
-                  <div className="text-lg font-mono font-semibold tabular-nums text-slate-900">
+                <Card className="p-3.5 bg-muted/40 gap-1">
+                  <div className="text-xs text-muted-foreground">Tổng số dòng đọc được</div>
+                  <div className="text-lg font-mono font-semibold tabular-nums text-foreground">
                     {preview.totalRows}
                   </div>
-                </div>
-                <div className="border border-emerald-200 rounded-lg px-3.5 py-2.5 bg-emerald-50/70">
+                </Card>
+                <Card className="p-3.5 bg-emerald-50/70 ring-emerald-200 gap-1">
                   <div className="text-xs text-emerald-700">Dòng hợp lệ (sẵn sàng nhập)</div>
                   <div className="text-lg font-mono font-semibold tabular-nums text-emerald-800">
                     {preview.validCount}
                   </div>
-                </div>
-                <div
-                  className={`border rounded-lg px-3.5 py-2.5 ${
+                </Card>
+                <Card
+                  className={`p-3.5 gap-1 ${
                     preview.errorCount > 0
-                      ? 'border-rose-200 bg-rose-50/70'
-                      : 'border-slate-200 bg-slate-50'
+                      ? 'bg-rose-50/70 ring-rose-200'
+                      : 'bg-muted/40'
                   }`}
                 >
                   <div
                     className={`text-xs ${
-                      preview.errorCount > 0 ? 'text-rose-700' : 'text-slate-500'
+                      preview.errorCount > 0 ? 'text-rose-700' : 'text-muted-foreground'
                     }`}
                   >
                     Dòng lỗi / trùng mã
                   </div>
                   <div
                     className={`text-lg font-mono font-semibold tabular-nums ${
-                      preview.errorCount > 0 ? 'text-rose-800' : 'text-slate-900'
+                      preview.errorCount > 0 ? 'text-rose-800' : 'text-foreground'
                     }`}
                   >
                     {preview.errorCount}
                   </div>
-                </div>
+                </Card>
               </div>
 
               {preview.previewRows.length === 0 ? (
-                <div className="p-6 text-center text-sm text-slate-500 border border-slate-200 rounded-xl">
+                <div className="p-6 text-center text-sm text-muted-foreground border border-border rounded-xl">
                   File Excel chưa có dòng dữ liệu nào bên dưới dòng tiêu đề.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <Card className="p-0 overflow-hidden">
                   <div className="max-h-64 overflow-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                        <tr>
-                          <th className="py-2.5 px-3">Dòng</th>
-                          <th className="py-2.5 px-3">Mã NV</th>
-                          <th className="py-2.5 px-3">Họ và tên</th>
-                          <th className="py-2.5 px-3">Phòng / Bộ phận</th>
-                          <th className="py-2.5 px-3">Vị trí / Chức vụ</th>
-                          <th className="py-2.5 px-3">Ngày vào & Thâm niên</th>
-                          <th className="py-2.5 px-3">Hợp đồng</th>
-                          <th className="py-2.5 px-3">Kiểm tra</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
+                    <Table className="text-xs">
+                      <TableHeader className="sticky top-0 bg-muted/80 z-10">
+                        <TableRow>
+                          <TableHead className="px-3">Dòng</TableHead>
+                          <TableHead className="px-3">Mã NV</TableHead>
+                          <TableHead className="px-3">Họ và tên</TableHead>
+                          <TableHead className="px-3">Bộ phận</TableHead>
+                          <TableHead className="px-3">Vị trí / Chức vụ</TableHead>
+                          <TableHead className="px-3">Ngày vào & Thâm niên</TableHead>
+                          <TableHead className="px-3">Hợp đồng</TableHead>
+                          <TableHead className="px-3">Kiểm tra</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {preview.previewRows.map((row) => (
-                          <tr
+                          <TableRow
                             key={row.rowNumber}
-                            className={row.valid ? 'bg-white' : 'bg-rose-50/40'}
+                            className={row.valid ? '' : 'bg-rose-50/50'}
                           >
-                            <td className="py-2 px-3 font-mono text-slate-500">
+                            <TableCell className="py-2 px-3 font-mono text-muted-foreground">
                               {row.rowNumber}
-                            </td>
-                            <td className="py-2 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                            </TableCell>
+                            <TableCell className="py-2 px-3 font-mono font-semibold text-[#991B1B]">
                               {row.employee_code}
-                            </td>
-                            <td className="py-2 px-3 text-slate-900 font-medium whitespace-nowrap">
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-foreground font-medium">
                               {row.full_name}
-                            </td>
-                            <td className="py-2 px-3 text-slate-700">
-                              <div>{row.department_name}</div>
-                              <div className="text-[11px] text-slate-500">{row.work_unit_name}</div>
-                            </td>
-                            <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-foreground/80">
+                              {row.work_unit_name || row.department_name}
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-foreground/80">
                               {row.position_name}
-                            </td>
-                            <td className="py-2 px-3 whitespace-nowrap">
-                              <div className="font-mono text-slate-700">{row.hire_date}</div>
+                            </TableCell>
+                            <TableCell className="py-2 px-3">
+                              <div className="font-mono text-foreground">{row.hire_date}</div>
                               {row.tenure_label && row.tenure_label !== '—' && (
-                                <div className="text-[11px] text-blue-700">{row.tenure_label}</div>
+                                <div className="text-[11px] text-[#991B1B]">{row.tenure_label}</div>
                               )}
-                            </td>
-                            <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-foreground/80">
                               {row.contract_type || '—'}
-                            </td>
-                            <td className="py-2 px-3">
+                            </TableCell>
+                            <TableCell className="py-2 px-3">
                               {row.valid ? (
                                 <span className="inline-flex items-center gap-1 text-emerald-700 font-medium whitespace-nowrap">
                                   <CheckCircle2 className="w-3.5 h-3.5" />
                                   Hợp lệ
                                 </span>
                               ) : (
-                                <span className="inline-flex items-start gap-1 text-rose-700">
+                                <span className="inline-flex items-start gap-1 text-rose-700 whitespace-normal">
                                   <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                                   <span>{row.error}</span>
                                 </span>
                               )}
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         ))}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
-                </div>
+                </Card>
               )}
             </div>
           )}
 
-          <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-200">
-            <button
+          <DialogFooter className="-mx-6 -mb-6 px-6 py-4 mt-2">
+            <Button
               type="button"
+              variant="outline"
               onClick={handleClose}
               disabled={importing || validating}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
             >
               Đóng
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={!preview || preview.validCount === 0 || importing || validating}
               onClick={handleConfirmImport}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg disabled:opacity-50"
             >
               <Upload className="w-4 h-4" />
               {importing
@@ -374,10 +383,10 @@ export const EmployeeImportModal: React.FC<EmployeeImportModalProps> = ({
                 : preview && preview.validCount > 0
                   ? `Nhập ${preview.validCount} nhân viên hợp lệ`
                   : 'Xác nhận nhập Excel'}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
